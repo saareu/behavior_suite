@@ -1,8 +1,8 @@
 # Active Development Priority
 
 **Date:** 2026-12-07  
-**Integration baseline:** `ab1c8790a451163c25a2afdcfe1d6b1dad6028c0`  
-  (Product Quality Sprint 3 closure)
+**Integration baseline:** `14ca3094c4dfa15ba8d3800b67af9e71ce90afd4`  
+  (S10 UI next-priority record; PQ Sprints 4–5 deferred)
 
 ---
 
@@ -13,20 +13,23 @@
 | Product Quality Sprint 3 | Complete and accepted |
 | Product Quality Sprint 4 | Temporarily deferred (not canceled) |
 | Product Quality Sprint 5 | Temporarily deferred (not canceled) |
-| Next active track | S10 Behavioral Review UI and experiment-wide bout-review workflows |
+| Next active track | S10 Bulk Behavioral Review MVP (Sprint 1) |
+| Bulk Review Increment 1A | Architecturally accepted (scientific contract + stable inventory) |
 
 ---
 
 ## Priority decision
 
 After Product Quality Sprint 3 acceptance, Product Quality Sprints 4 and 5 are
-paused so development can focus on a dedicated **S10 Behavioral Review UI**
-track: more efficient experiment-wide bout review and related behavioral-review
-workflows.
+paused so development can focus on **S10 Bulk Behavioral Review**: efficient
+false-positive review of exclusive automated detections with scientific
+removal on whole-label approval.
 
-This note records priority only. It does **not** finalize S10 architecture,
-UX, contracts, or implementation sequencing. Those decisions remain open until
-an S10 audit / design review.
+Architecture for this track is accepted (Phase 2 report + Final Architecture
+Addendum). Binding MVP spec:
+
+- [`../subsystem_10/bulk_review_mvp.md`](../subsystem_10/bulk_review_mvp.md)
+- Reviewed residual extension in [`../subsystem_10/implementation_contract.md`](../subsystem_10/implementation_contract.md)
 
 Existing S10 / overlay roadmap material remains authoritative for accepted
 prior work:

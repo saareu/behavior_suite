@@ -13,16 +13,20 @@ from behavioral_review.contracts import (
     EXCLUSIVE_ETHOGRAM_LABELS,
     FRAMEWISE_OPS,
     LABEL_RECONSTRUCTION_MANUAL,
+    LABEL_UNDEFINED_VALUE,
     OP_CLEAR_PARALLEL_PRED,
     OP_MERGE_ADJACENT_BOUTS,
     OP_SET_EXCLUSIVE_LABEL,
     OP_SET_PARALLEL_PRED,
     OP_SPLIT_BOUT_AT_SAMPLE,
     OP_TRIM_BOUT_BOUNDARY,
+    UNDEFINED_REASON_MANUALLY_REMOVED,
+    UNDEFINED_REASON_ORDINARY_MANUAL,
     EditingError,
 )
 from behavioral_review.events import CorrectionEvent, _parse_payload
 from behavioral_review.regenerate import regenerate_reviewed_bouts
+from behavioral_review.undefined_reasons import normalize_undefined_reason
 
 _EXCLUSIVE_PRED_LABELS = tuple(
     lab for lab in EXCLUSIVE_ETHOGRAM_LABELS if lab != "undefined"
@@ -592,13 +596,34 @@ def _apply_exclusive(states: pd.DataFrame, event: CorrectionEvent) -> None:
     if "label_reconstruction" in states.columns:
         states.loc[mask, "label_reconstruction"] = LABEL_RECONSTRUCTION_MANUAL
     if "undefined_reason" in states.columns:
-        if label == "undefined":
-            # Preserve existing reasons unless empty.
-            empty = states.loc[mask, "undefined_reason"].fillna("").astype(str).str.len() == 0
-            states.loc[mask & empty, "undefined_reason"] = "manual_review"
+        if label == LABEL_UNDEFINED_VALUE:
+            _stamp_undefined_reason(states, mask, event)
         else:
             states.loc[mask, "undefined_reason"] = ""
     _sync_exclusive_preds(states, mask, label)
+
+
+def _stamp_undefined_reason(
+    states: pd.DataFrame, mask: pd.Series, event: CorrectionEvent
+) -> None:
+    """Stamp reviewed undefined_reason without changing ordinary Reject.
+
+    Ordinary ``set_exclusive_label(..., undefined)`` keeps historical
+    ``manual_review`` when the reason cell is empty. Bulk scientific removal
+    may request ``manually_removed`` via ``payload_json.undefined_reason``.
+    ``hierarchy_residual_kind`` is intentionally left unchanged.
+    """
+
+    payload = _parse_payload(event)
+    requested = normalize_undefined_reason(payload.get("undefined_reason"))
+    if requested == UNDEFINED_REASON_MANUALLY_REMOVED:
+        states.loc[mask, "undefined_reason"] = UNDEFINED_REASON_MANUALLY_REMOVED
+        return
+    # Preserve existing reasons unless empty (ordinary / historical path).
+    empty = (
+        states.loc[mask, "undefined_reason"].fillna("").astype(str).str.len() == 0
+    )
+    states.loc[mask & empty, "undefined_reason"] = UNDEFINED_REASON_ORDINARY_MANUAL
 
 
 def _sync_exclusive_preds(

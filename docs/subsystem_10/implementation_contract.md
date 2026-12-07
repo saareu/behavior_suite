@@ -3,7 +3,7 @@
 ## Implementation Contract (S10-B)
 
 **Status:** Binding design contract **accepted**. Sprint 1–4 headless APIs + Sprint 5 Group 4 GUI implemented; **operator laboratory acceptance passed 2026-10-29**. Remaining deferred MVP items frozen below (U2/U3/U6/U12/U15).  
-**Date:** 2026-10-29 (Sprint 5 GUI integration update)  
+**Date:** 2026-10-29 (Sprint 5 GUI integration update); **2026-12-07** reviewed-only `undefined_reason` / Bulk Review MVP Increment 1A extension.  
 **Authority:** Accepted S10-A audit (`architecture_audit.md`) + frozen upstream contracts:
 
 - S9-B `docs/subsystem_09/implementation_contract.md` (§1–§7 consumption surface; P1–P13; D8 prepared-video priority)
@@ -50,6 +50,7 @@ S10 opens eligible S9 packages for synchronized inspection and optional manual c
 | R6 | **Inspection is the default mode.** Editing requires an explicit toggle + reviewer identity. |
 | R7 | **Label/interval corrections, bout review-status, and notes are independent stores** that may reference the same intervals but do not imply each other. |
 | R8 | **Reject is status-only** — it does not clear or rewrite exclusive/parallel labels (U15). |
+| R8a | **Scientific bulk removal ≠ status Reject.** Bulk false-positive removal (Bulk Review MVP) writes reviewed residual `behavior_label=undefined` with `undefined_reason=manually_removed` on Approve; ordinary Reject remains status-only. See [`bulk_review_mvp.md`](bulk_review_mvp.md). |
 | R9 | **Do not silently transfer acceptance** to bouts whose scientific interval identity changed after split/merge/trim/relabel. |
 | R10 | **Opening an S9 package never creates an accepted review** and never auto-publishes. |
 | R11 | **Parent stale → block publish** by default (U12). |
@@ -401,7 +402,7 @@ working_bouts = extract_behavior_bouts(working_states, fps=120, ...)
 | Order | Strict `event_seq` ascending |
 | Idempotent rebuild | Replaying `journal[0:cursor]` always yields the same working states |
 | Partial channel regen | Allowed optimization: regenerate bouts only for touched identities/channels — must match full collapse |
-| Provenance columns | Corrections update labels/preds; do not fabricate S7 probs; may set `label_reconstruction="manual_review"` on touched exclusive samples |
+| Provenance columns | Corrections update labels/preds; do not fabricate S7 probs; may set `label_reconstruction="manual_review"` on touched exclusive samples. Ordinary `set_exclusive_label→undefined` continues to stamp empty `undefined_reason` as `manual_review`. Bulk scientific removal (later increments) stamps `undefined_reason=manually_removed` via event payload; does not rewrite `hierarchy_residual_kind`. Historical `manual_review` reasons are not reinterpreted as `manually_removed`. |
 
 ### 4.9 Undo / redo (U14)
 
@@ -443,7 +444,7 @@ S3 has undo only; S10 **requires redo**.
 | --- | --- |
 | `unreviewed` | Default; no decision recorded |
 | `accepted` | Reviewer accepts the **targeted interval identity** as reviewed-good |
-| `rejected` | Reviewer rejects the targeted interval; row remains visible; **labels unchanged** (U15) |
+| `rejected` | Reviewer rejects the targeted interval; row remains visible; **labels unchanged** (U15). Distinct from Bulk Review scientific removal (`undefined` + `manually_removed`). |
 
 ### 5.3 Status attachment identity (binding)
 
@@ -655,6 +656,7 @@ Must include at least:
 - parallel `pred_contact` / `pred_side_by_side` (+ probs echoed from baseline where untouched)  
 - validity / score_origin echoes from baseline (read-only provenance)  
 - `label_reconstruction` updated where manually set (`manual_review` or retain prior)  
+- `undefined_reason` when `behavior_label=undefined`: automated unresolved → `unresolved_invalid_evidence`; ordinary manual edit empty-fill → `manual_review`; bulk scientific removal → `manually_removed` (reviewed-only extension; schemas unchanged)  
 - stamps: `review_run_id`, `parent_package_run_id`, `source_s8_run_id`, `schema_version`
 
 #### `reviewed_behavior_bouts.parquet`

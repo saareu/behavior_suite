@@ -24,7 +24,6 @@ from behavioral_review.contracts import (
     ETHOGRAM_PARALLEL_COLUMNS,
     ETHOGRAM_WINDOW_SCHEMA_VERSION,
     EVIDENCE_INVALID,
-    EVIDENCE_MISSING,
     EVIDENCE_UNOBSERVED,
     EVIDENCE_VALID_NEGATIVE,
     EVIDENCE_VALID_POSITIVE,
@@ -33,6 +32,7 @@ from behavioral_review.contracts import (
     InspectionError,
 )
 from behavioral_review.sync import SyncMap
+from behavioral_review.undefined_reasons import exclusive_evidence_state_for_undefined
 
 _SCORE_ORIGIN_ROUTING = "routing_sentinel"
 
@@ -558,7 +558,7 @@ def run_length_segments(
 
 def _exclusive_evidence_state(label: str, undefined_reason: str) -> str:
     if label == LABEL_UNDEFINED_VALUE:
-        return EVIDENCE_UNOBSERVED if undefined_reason else EVIDENCE_MISSING
+        return exclusive_evidence_state_for_undefined(undefined_reason)
     if label == LABEL_ENGAGED_VALUE:
         return EVIDENCE_VALID_POSITIVE
     return EVIDENCE_VALID_POSITIVE

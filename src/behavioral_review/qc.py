@@ -24,6 +24,7 @@ from behavioral_review.contracts import (
 )
 from behavioral_review.snapshot import PublicationSnapshot
 from behavioral_review.source import ReviewSourcePackage
+from behavioral_review.undefined_reasons import summarize_undefined_reason_coverage
 
 
 @dataclass
@@ -166,6 +167,8 @@ def build_review_summaries(
         }
     )
 
+    undefined_summary = summarize_undefined_reason_coverage(states)
+
     return {
         "n_dense_samples": int(source.n_dense_samples),
         "n_reviewed_state_rows": int(len(states)) if states is not None else 0,
@@ -193,6 +196,17 @@ def build_review_summaries(
         "n_undone_beyond_cursor": int(snapshot.n_undone_beyond_cursor),
         "publication_cursor_event_seq": int(snapshot.publication_cursor_event_seq),
         "reviewer_ids": reviewers,
+        # Total-label undefined coverage (not evidence-quality). Reason splits are
+        # additive keys and do not reinterpret historical undefined_coverage.
+        "undefined_coverage": undefined_summary["undefined_coverage"],
+        "undefined_reason_coverage": undefined_summary["undefined_reason_coverage"],
+        "n_manually_removed_samples": undefined_summary["n_manually_removed_samples"],
+        "n_unresolved_invalid_undefined_samples": undefined_summary[
+            "n_unresolved_invalid_undefined_samples"
+        ],
+        "n_ordinary_manual_undefined_samples": undefined_summary[
+            "n_ordinary_manual_undefined_samples"
+        ],
         "remaining_unreviewed_content": {
             "n_unreviewed_bouts": int(n_unreviewed),
             "note": (

@@ -14,6 +14,9 @@ from behavioral_arbitration.contracts import LABEL_ENGAGED, LABEL_UNDEFINED
 from behavioral_arbitration.contracts import (
     PARALLEL_CHANNELS as S8_PARALLEL_CHANNELS,
 )
+from behavioral_arbitration.contracts import (
+    RESIDUAL_UNRESOLVED_INVALID as S8_RESIDUAL_UNRESOLVED_INVALID,
+)
 from behavioral_arbitration.contracts import TARGET_FPS as S8_TARGET_FPS
 from results_packaging.contracts import (
     BOUT_NAVIGATION_COLUMNS,
@@ -116,9 +119,25 @@ CLASS_MISSING_REQUIRED_ARTIFACTS = "missing_required_artifacts"
 REVIEW_TARGET_FPS = float(S8_TARGET_FPS)  # 120.0
 LABEL_RECONSTRUCTION_MANUAL = "manual_review"
 
+# Reviewed-only undefined_reason vocabulary (does not redefine S8 automated emit).
+# Automated S8 finalize continues to write unresolved_invalid_evidence only.
+UNDEFINED_REASON_UNRESOLVED_INVALID = S8_RESIDUAL_UNRESOLVED_INVALID
+UNDEFINED_REASON_MANUALLY_REMOVED = "manually_removed"
+# Historical ordinary S10 set_exclusive_label→undefined stamp (not bulk removal).
+UNDEFINED_REASON_ORDINARY_MANUAL = "manual_review"
+REVIEWED_UNDEFINED_REASON_VALUES = frozenset(
+    {
+        UNDEFINED_REASON_UNRESOLVED_INVALID,
+        UNDEFINED_REASON_MANUALLY_REMOVED,
+        UNDEFINED_REASON_ORDINARY_MANUAL,
+    }
+)
+
 EXPECTED_S8_STATES_SCHEMA = EXPECTED_S8_STATES_SCHEMA_VERSION
 EXPECTED_S8_BOUTS_SCHEMA = EXPECTED_S8_BOUTS_SCHEMA_VERSION
 EXPECTED_PACKAGE_BOUTS_SCHEMA = "results_package_bouts_v1"
+BULK_TASK_INVENTORY_SCHEMA_VERSION = "behavioral_review_bulk_task_inventory_v1"
+BULK_TASK_SCHEMA_VERSION = "behavioral_review_bulk_task_v1"
 
 # Channels / identity grains (match S8/S9).
 CHANNEL_EXCLUSIVE = "exclusive"
@@ -146,6 +165,8 @@ EVIDENCE_INVALID = "invalid"
 EVIDENCE_VALID_NEGATIVE = "valid_negative"
 EVIDENCE_VALID_POSITIVE = "valid_positive"
 EVIDENCE_UNOBSERVED = "unobserved"
+# Researcher bulk/scientific removal residual (not weak automated evidence).
+EVIDENCE_MANUAL_REMOVAL = "manual_removal"
 
 # Session modes.
 MODE_INSPECTION = "inspection"

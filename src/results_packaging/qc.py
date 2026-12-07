@@ -336,6 +336,8 @@ def _scientific_channel_metrics(
         "n_rows": int((labels == "engaged").sum()),
         "fraction": float((labels == "engaged").mean()),
     }
+    # Total-label coverage (historical metric). Reason-aware splits for reviewed
+    # residuals live in behavioral_review QC; do not redefine this key here.
     metrics["undefined_coverage"] = {
         "n_rows": int((labels == "undefined").sum()),
         "fraction": float((labels == "undefined").mean()),
