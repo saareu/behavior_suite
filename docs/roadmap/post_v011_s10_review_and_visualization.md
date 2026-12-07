@@ -1,6 +1,7 @@
 # Post-v0.1.1 — S10 Review Efficiency, Visualization, and PI Reporting
 
 **Status:** **Gallery A2 accepted**. **Increment B (PI report B1+B2) closed**. **Increment C0–C2-A** (shared compositor + offline behavioral QC MP4) accepted locally — see [`post_v011_overlay_architecture.md`](post_v011_overlay_architecture.md).  
+**Active priority (2026-12-07):** Next development track is S10 Behavioral Review UI / experiment-wide bout-review workflows. Product Quality Sprints 4–5 are temporarily deferred. No new S10 architecture or implementation decisions are finalized yet — see [`active_development_priority.md`](active_development_priority.md).  
 **Date:** 2026-11-02 (**D0 closed**; **Gallery A1/A2** accepted; **B1/B2 closed**; **C0–C2-A** local acceptance)  
 **Baseline:** Behavior Suite **v0.1.1** released; S1–S10 MVP lab-validated; D0 workspace MVP closed at `e81d530`; A1 base `0d4b237`; A2/B1/B2 base `e88b1d8`; C0–C2-A base `a6572cc`; mainline CSV merge `f91f458`.  
 **Non-scope of remaining follow-ons:** GUI/PI/gallery overlay integration, S4 provenance styling (C2-B), full-session exporter, subsession science, S8 schema changes.

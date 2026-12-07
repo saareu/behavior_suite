@@ -29,6 +29,8 @@ bsuite_runs/
 /tmp_pi*/
 # Multi-session NAS batch inventory/export evidence (local lab only).
 /tmp_hala*/
+# Local Approach-GT ablation inference/arbitration run trees (generated only).
+/tmp_approach_gt_runs/
 # Large media assets elsewhere; models/SLEAP is tracked via Git LFS.
 *.slp
 *.mp4

@@ -5,7 +5,7 @@
 **Closure-polish baseline:** `3794ca168f22d4769e6ee9508ea2bbfa88bfb192`  
 **Scope:** Cooperative cancellation and safe recovery for S4–S8, plus bounded
 closure UX corrections and cross-subsystem acceptance coverage.  
-**Do not begin Product Quality Sprint 4. Do not create a release tag.**
+**Product Quality Sprints 4–5 deferred; next track is S10 UI (priority only). Do not create a release tag.**
 
 ---
 
@@ -163,6 +163,13 @@ cross-subsystem acceptance audit, and the closure UX corrections.
 
 **Product Quality Sprint 3 is complete and accepted.**
 
-Stop before Product Quality Sprint 4.  
+Product Quality Sprints 4 and 5 are temporarily deferred (not canceled).  
+The next active development track is S10 Behavioral Review UI / experiment-wide
+bout-review workflows; see
+[`active_development_priority.md`](active_development_priority.md).  
+No S10 architecture or implementation decisions are finalized by this note.
+
+Do not begin Product Quality Sprint 4 or Sprint 5 from this closure.  
+Do not begin S10 UI implementation from this closure.  
 Do not create a release tag.  
 Do not modify CSV V2 exports or Hala cohort artifacts as part of this closure.
