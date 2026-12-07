@@ -138,6 +138,32 @@ EXPECTED_S8_BOUTS_SCHEMA = EXPECTED_S8_BOUTS_SCHEMA_VERSION
 EXPECTED_PACKAGE_BOUTS_SCHEMA = "results_package_bouts_v1"
 BULK_TASK_INVENTORY_SCHEMA_VERSION = "behavioral_review_bulk_task_inventory_v1"
 BULK_TASK_SCHEMA_VERSION = "behavioral_review_bulk_task_v1"
+BULK_REVIEW_DECISIONS_FILENAME = "bulk_review_decisions.json"
+BULK_DECISIONS_SCHEMA_VERSION = "behavioral_review_bulk_decisions_v1"
+# Proposed journal marker op for Increment 1C (not wired into KNOWN_OPS yet).
+PROPOSED_OP_BULK_LABEL_APPROVAL = "bulk_label_approval_marker"
+PROPOSED_BULK_APPROVAL_MARKER_SCHEMA_VERSION = (
+    "behavioral_review_bulk_label_approval_marker_v1"
+)
+
+# Pending bulk staging vocabulary (sidecar only; not scientific approval).
+BULK_STAGING_MODE_INITIAL = "initial"
+BULK_STAGING_MODE_REOPENED = "reopened"
+BULK_STAGING_MODES = frozenset(
+    {BULK_STAGING_MODE_INITIAL, BULK_STAGING_MODE_REOPENED}
+)
+BULK_APPROVAL_STATE_UNREVIEWED = "unreviewed"
+BULK_APPROVAL_STATE_PENDING = "pending"
+BULK_APPROVAL_STATE_APPROVED = "approved"
+BULK_APPROVAL_STATE_REOPENED = "reopened"
+BULK_APPROVAL_STATE_CACHE_VALUES = frozenset(
+    {
+        BULK_APPROVAL_STATE_UNREVIEWED,
+        BULK_APPROVAL_STATE_PENDING,
+        BULK_APPROVAL_STATE_APPROVED,
+        BULK_APPROVAL_STATE_REOPENED,
+    }
+)
 
 # Channels / identity grains (match S8/S9).
 CHANNEL_EXCLUSIVE = "exclusive"
@@ -373,6 +399,10 @@ class LockError(BehavioralReviewError):
 
 class DraftError(BehavioralReviewError):
     """Working draft create / open / identity failure."""
+
+
+class BulkDecisionError(BehavioralReviewError):
+    """Pending bulk-review decision staging / sidecar persistence failure."""
 
 
 class PublicationError(BehavioralReviewError):
