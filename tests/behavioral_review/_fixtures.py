@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -180,12 +180,47 @@ def write_tiny_avi(path: Path, *, frame_count: int = 8, fps: float = 10.0) -> Pa
     return path
 
 
+# Held open for helpers such as ``_open_1c`` so approval paths keep the patch.
+_HELD_S9_ELIGIBILITY_STACKS: list[ExitStack] = []
+
+
+def release_held_s9_eligibility_patches() -> None:
+    """Exit any held ``patch_s9_currently_eligible`` stacks (test cleanup)."""
+
+    while _HELD_S9_ELIGIBILITY_STACKS:
+        _HELD_S9_ELIGIBILITY_STACKS.pop().close()
+
+
+def hold_s9_currently_eligible(
+    *,
+    source_s8_run_id: str = "behavioral_arbitration__synth",
+) -> ExitStack:
+    """Enter ``patch_s9_currently_eligible`` and keep it until release/cleanup."""
+
+    stack = ExitStack()
+    stack.enter_context(patch_s9_currently_eligible(source_s8_run_id=source_s8_run_id))
+    _HELD_S9_ELIGIBILITY_STACKS.append(stack)
+    return stack
+
+
 @contextmanager
 def patch_s9_currently_eligible(
     *,
     source_s8_run_id: str = "behavioral_arbitration__synth",
 ) -> Iterator[None]:
-    """Treat mini packages as currently eligible (no full S8 chain required)."""
+    """Treat mini packages as currently eligible (no full S8 chain required).
+
+    Test-only eligibility patches (explicit inventory):
+    - ``behavioral_review.source.validate_s9_run_for_downstream``
+    - ``behavioral_review.eligibility.validate_s9_run_for_downstream``
+    - ``behavioral_review.eligibility.is_s9_run_eligible_for_downstream``
+    - ``behavioral_review.discovery.validate_s9_run_for_downstream``
+    - ``behavioral_review.discovery.is_s9_run_eligible_for_downstream``
+
+    Synthetic fixtures must keep this patch active through live
+    ``verify_parent_pins`` / approval boundaries. Production must not filter
+    ``current eligibility failed`` mismatches.
+    """
 
     def _ok(run_dir: Path | str) -> dict[str, Any]:
         path = Path(run_dir).resolve()

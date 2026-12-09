@@ -69,14 +69,22 @@ class EventJournal:
     Transaction commit boundary
     ---------------------------
     ``append_events`` fsyncs JSONL lines first, then atomically replaces
-    ``journal_cursor.json``. The cursor is the commit record. After a successful
-    append, ``redo_high_water_seq`` equals the last committed event seq. Undo
-    moves only ``cursor_event_seq`` left while leaving ``redo_high_water_seq``
-    unchanged, so legitimate redo history remains ``cursor < seq <= redo_high_water``.
+    ``journal_cursor.json``. The durable cursor is the scientific commit record;
+    in-memory cursor/event state is installed only after that replace succeeds.
+    ``undo_group`` / ``redo_group`` follow the same durable-cursor rule: they
+    construct a candidate cursor, persist it via atomic temp→replace, and only
+    then install the candidate in memory. A failed cursor write leaves the
+    previously committed in-memory and on-disk cursors unchanged.
+    After a successful append, ``redo_high_water_seq`` equals the last committed
+    event seq. Undo moves only ``cursor_event_seq`` left while leaving
+    ``redo_high_water_seq`` unchanged, so legitimate redo history remains
+    ``cursor < seq <= redo_high_water``.
 
     Incomplete appends can leave durable JSONL lines with ``event_seq`` greater
-    than the still-old ``redo_high_water_seq``. Recovery discards only that
-    uncommitted tail; committed events and redo history are preserved.
+    than the still-old ``redo_high_water_seq``. Same-session cursor-replace
+    failures truncate that orphan tail when possible; recovery on reopen
+    discards any remaining uncommitted tail. Committed events and redo history
+    are preserved.
     """
 
     working_dir: Path
@@ -84,6 +92,9 @@ class EventJournal:
     cursor: JournalCursor = field(default_factory=JournalCursor.empty)
     recovery_warnings: list[str] = field(default_factory=list)
     last_recovery_backup_dir: Path | None = None
+    # Optional live authorization hook invoked immediately before durable JSONL
+    # append (e.g. WriterLock ownership). Not serialized; session-bound only.
+    pre_append_authorize: Any | None = None
 
     @property
     def events_path(self) -> Path:
@@ -349,18 +360,17 @@ class EventJournal:
         return self.cursor.cursor_event_seq < self.cursor.redo_high_water_seq
 
     def append_events(self, events: list[CorrectionEvent]) -> JournalCursor:
-        """Append events after truncating the logical redo branch if needed."""
+        """Append events after truncating the logical redo branch if needed.
+
+        Scientific commit boundary is durable ``journal_cursor.json`` replacement.
+        In-memory cursor / event list are installed only after that replace
+        succeeds. If cursor replacement fails after JSONL fsync, this method
+        restores prior in-memory state and truncates the orphan JSONL tail so
+        the same-session journal remains retry-safe without duplicate seqs.
+        """
 
         if not events:
             raise JournalError("append_events requires at least one event.")
-        # New edit after undo: supersede redo side without rewriting history.
-        if self.cursor.cursor_event_seq < self.cursor.redo_high_water_seq:
-            for seq in range(
-                self.cursor.cursor_event_seq + 1,
-                self.cursor.redo_high_water_seq + 1,
-            ):
-                if seq not in self.cursor.superseded_event_seqs:
-                    self.cursor.superseded_event_seqs.append(seq)
 
         expected = int(self.cursor.next_event_seq)
         for event in events:
@@ -370,24 +380,91 @@ class EventJournal:
                 )
             expected += 1
 
-        # Durable append: write all lines, fsync, then update cursor via temp→rename.
-        with self.events_path.open("a", encoding="utf-8", newline="\n") as handle:
-            for event in events:
-                handle.write(event.to_json_line())
-                handle.write("\n")
+        # Snapshot pre-append memory so a failed durable cursor replace can
+        # restore the previously committed scientific view.
+        prior_cursor = JournalCursor.from_dict(self.cursor.to_dict())
+        prior_event_count = len(self.events)
+        prior_events_nbytes = (
+            self.events_path.stat().st_size if self.events_path.is_file() else 0
+        )
+
+        candidate_superseded = list(prior_cursor.superseded_event_seqs)
+        # New edit after undo: supersede redo side without rewriting history.
+        if prior_cursor.cursor_event_seq < prior_cursor.redo_high_water_seq:
+            for seq in range(
+                prior_cursor.cursor_event_seq + 1,
+                prior_cursor.redo_high_water_seq + 1,
+            ):
+                if seq not in candidate_superseded:
+                    candidate_superseded.append(seq)
+
+        last_seq = int(events[-1].event_seq)
+        candidate = JournalCursor(
+            schema_version=prior_cursor.schema_version,
+            cursor_event_seq=last_seq,
+            redo_high_water_seq=last_seq,
+            next_event_seq=last_seq + 1,
+            superseded_event_seqs=candidate_superseded,
+        )
+
+        # Final live authorization immediately before durable JSONL write.
+        authorize = self.pre_append_authorize
+        if callable(authorize):
+            authorize()
+
+        # Durable append: write all lines, fsync, then install cursor via temp→rename.
+        try:
+            with self.events_path.open("a", encoding="utf-8", newline="\n") as handle:
+                for event in events:
+                    handle.write(event.to_json_line())
+                    handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+        except Exception:
+            # Append itself failed; ensure no partial durable commit is claimed.
+            self.cursor = prior_cursor
+            del self.events[prior_event_count:]
+            self._truncate_events_file(prior_events_nbytes)
+            raise
+
+        try:
+            self._atomic_write_json(self.cursor_path, candidate.to_dict())
+        except Exception as exc:
+            # Cursor is the commit record. Roll memory back and drop orphan tail.
+            self.cursor = prior_cursor
+            del self.events[prior_event_count:]
+            try:
+                self._truncate_events_file(prior_events_nbytes)
+            except Exception as truncate_exc:  # noqa: BLE001
+                raise JournalError(
+                    "Durable cursor replace failed and orphan journal tail could "
+                    f"not be truncated safely ({truncate_exc}); reopen/reconcile "
+                    f"required. Original cursor error: {exc}"
+                ) from exc
+            raise
+
+        self.events.extend(events)
+        self.cursor = candidate
+        return self.cursor
+
+    def _truncate_events_file(self, nbytes: int) -> None:
+        """Truncate correction_events.jsonl to a previously committed size."""
+
+        if nbytes <= 0:
+            if self.events_path.is_file() and self.events_path.stat().st_size > 0:
+                self.events_path.write_bytes(b"")
+            return
+        with self.events_path.open("rb+") as handle:
+            handle.truncate(int(nbytes))
             handle.flush()
             os.fsync(handle.fileno())
 
-        self.events.extend(events)
-        last_seq = events[-1].event_seq
-        self.cursor.cursor_event_seq = last_seq
-        self.cursor.redo_high_water_seq = last_seq
-        self.cursor.next_event_seq = last_seq + 1
-        self._atomic_write_json(self.cursor_path, self.cursor.to_dict())
-        return self.cursor
-
     def undo_group(self) -> list[CorrectionEvent]:
-        """Move cursor left by one undo_group_id; return undone events."""
+        """Move cursor left by one undo_group_id; return undone events.
+
+        Durable ``journal_cursor.json`` replacement is the commit boundary.
+        In-memory cursor is installed only after that replace succeeds.
+        """
 
         active = self.active_events()
         if not active:
@@ -400,13 +477,20 @@ class EventJournal:
             idx -= 1
         undone.reverse()
         new_cursor_seq = active[idx].event_seq if idx >= 0 else 0
-        self.cursor.cursor_event_seq = new_cursor_seq
         # redo_high_water unchanged so redo remains possible.
-        self._atomic_write_json(self.cursor_path, self.cursor.to_dict())
+        prior_cursor = JournalCursor.from_dict(self.cursor.to_dict())
+        candidate = JournalCursor.from_dict(prior_cursor.to_dict())
+        candidate.cursor_event_seq = int(new_cursor_seq)
+        self._atomic_write_json(self.cursor_path, candidate.to_dict())
+        self.cursor = candidate
         return undone
 
     def redo_group(self) -> list[CorrectionEvent]:
-        """Move cursor right by one undo_group_id within redo_high_water."""
+        """Move cursor right by one undo_group_id within redo_high_water.
+
+        Durable ``journal_cursor.json`` replacement is the commit boundary.
+        In-memory cursor is installed only after that replace succeeds.
+        """
 
         if not self.can_redo():
             raise JournalError("Nothing to redo.")
@@ -427,8 +511,11 @@ class EventJournal:
             if event.undo_group_id != group_id:
                 break
             redone.append(event)
-        self.cursor.cursor_event_seq = redone[-1].event_seq
-        self._atomic_write_json(self.cursor_path, self.cursor.to_dict())
+        prior_cursor = JournalCursor.from_dict(self.cursor.to_dict())
+        candidate = JournalCursor.from_dict(prior_cursor.to_dict())
+        candidate.cursor_event_seq = int(redone[-1].event_seq)
+        self._atomic_write_json(self.cursor_path, candidate.to_dict())
+        self.cursor = candidate
         return redone
 
     def allocate_seq_block(self, count: int) -> list[int]:

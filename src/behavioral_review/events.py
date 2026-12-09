@@ -13,6 +13,7 @@ from behavioral_review.contracts import (
     BOUT_ID_KIND_PACKAGE,
     BOUT_ID_KIND_REVIEWED,
     BOUT_ID_KIND_SOURCE_S8,
+    BULK_APPROVAL_MARKER_SCHEMA_VERSION,
     CHANNEL_CONTACT,
     CHANNEL_EXCLUSIVE,
     CHANNEL_SIDE_BY_SIDE,
@@ -23,6 +24,7 @@ from behavioral_review.contracts import (
     IDENTITY_SYMMETRIC_PAIR,
     KNOWN_OPS,
     OP_ADD_NOTE,
+    OP_BULK_LABEL_APPROVAL,
     OP_CLEAR_PARALLEL_PRED,
     OP_DELETE_NOTE,
     OP_EDIT_NOTE,
@@ -224,6 +226,93 @@ def validate_event(
             raise EditingError(f"{event.op} requires note_id.")
     elif event.op == OP_SESSION_MARKER:
         pass
+    elif event.op == OP_BULK_LABEL_APPROVAL:
+        _validate_bulk_approval_marker_payload(event)
+
+
+def _validate_bulk_approval_marker_payload(event: CorrectionEvent) -> None:
+    """Validate bulk_label_approval_marker payload without mutating science."""
+
+    payload = _parse_payload(event)
+    if not payload:
+        raise EditingError("bulk_label_approval_marker requires payload_json.")
+    schema = payload.get("schema_version")
+    if schema != BULK_APPROVAL_MARKER_SCHEMA_VERSION:
+        raise EditingError(
+            f"Unsupported bulk approval marker schema_version={schema!r}; "
+            f"expected {BULK_APPROVAL_MARKER_SCHEMA_VERSION!r}."
+        )
+    required = (
+        "epoch_id",
+        "behavior_name",
+        "review_run_id",
+        "parent_package_run_id",
+        "undo_group_id",
+        "first_event_seq",
+        "last_event_seq",
+        "rejected_task_ids",
+        "retained_task_ids",
+        "inventory_package_run_id",
+        "n_rejected",
+        "n_retained",
+        "residual_representation",
+    )
+    missing = [key for key in required if key not in payload]
+    if missing:
+        raise EditingError(
+            "bulk_label_approval_marker payload missing required fields: "
+            f"{missing!r}."
+        )
+    if not str(payload.get("epoch_id") or "").strip():
+        raise EditingError("bulk_label_approval_marker epoch_id is required.")
+    if not str(payload.get("behavior_name") or "").strip():
+        raise EditingError("bulk_label_approval_marker behavior_name is required.")
+    try:
+        first_seq = int(payload["first_event_seq"])
+        last_seq = int(payload["last_event_seq"])
+        n_rejected = int(payload["n_rejected"])
+        n_retained = int(payload["n_retained"])
+    except (TypeError, ValueError) as exc:
+        raise EditingError(
+            "bulk_label_approval_marker event-seq / count fields must be integers."
+        ) from exc
+    if last_seq < first_seq:
+        raise EditingError(
+            "bulk_label_approval_marker event-seq range is invalid "
+            f"[{first_seq}, {last_seq}]."
+        )
+    if int(event.event_seq) != last_seq:
+        raise EditingError(
+            "bulk_label_approval_marker event_seq must equal last_event_seq "
+            f"(got event_seq={event.event_seq}, last_event_seq={last_seq})."
+        )
+    rejected = payload.get("rejected_task_ids")
+    retained = payload.get("retained_task_ids")
+    if not isinstance(rejected, list) or not isinstance(retained, list):
+        raise EditingError(
+            "bulk_label_approval_marker rejected/retained task ids must be lists."
+        )
+    if len(rejected) != n_rejected or len(retained) != n_retained:
+        raise EditingError(
+            "bulk_label_approval_marker n_rejected/n_retained do not match task lists."
+        )
+    overlap = set(str(x) for x in rejected) & set(str(x) for x in retained)
+    if overlap:
+        raise EditingError(
+            "bulk_label_approval_marker has ambiguous task intent overlap: "
+            f"{sorted(overlap)!r}."
+        )
+    residual = payload.get("residual_representation")
+    if not isinstance(residual, dict) or not residual:
+        raise EditingError(
+            "bulk_label_approval_marker residual_representation must be an object."
+        )
+    if event.undo_group_id and str(payload.get("undo_group_id")) != str(
+        event.undo_group_id
+    ):
+        raise EditingError(
+            "bulk_label_approval_marker undo_group_id must match the event group."
+        )
 
 
 def _require_interval(event: CorrectionEvent, *, n_dense: int) -> None:

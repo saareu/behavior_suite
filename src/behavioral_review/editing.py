@@ -35,6 +35,7 @@ from behavioral_review.contracts import (
     OP_TRIM_BOUT_BOUNDARY,
     RUN_LIFECYCLE_IN_PROGRESS,
     EditingError,
+    JournalError,
     SessionError,
 )
 from behavioral_review.draft import WorkingDraft, create_working_draft, open_working_draft
@@ -410,17 +411,35 @@ class EditingSession:
     def undo(self) -> list[CorrectionEvent]:
         self._require_editing_gate(require_draft=True)
         assert self.draft is not None
+        # Journal undo installs memory only after durable cursor replace.
         undone = self.draft.journal.undo_group()
-        self._rebuild_working_projection()
-        self._assert_no_upstream_mutation()
+        try:
+            self._rebuild_working_projection()
+            self._assert_no_upstream_mutation()
+        except Exception as exc:
+            # Durable cursor already committed; do not imply undo failed to persist.
+            raise JournalError(
+                "Undo cursor was durably committed but working projection "
+                f"rebuild failed ({exc}); reopen/reconcile required. "
+                "Do not retry undo."
+            ) from exc
         return undone
 
     def redo(self) -> list[CorrectionEvent]:
         self._require_editing_gate(require_draft=True)
         assert self.draft is not None
+        # Journal redo installs memory only after durable cursor replace.
         redone = self.draft.journal.redo_group()
-        self._rebuild_working_projection()
-        self._assert_no_upstream_mutation()
+        try:
+            self._rebuild_working_projection()
+            self._assert_no_upstream_mutation()
+        except Exception as exc:
+            # Durable cursor already committed; do not imply redo failed to persist.
+            raise JournalError(
+                "Redo cursor was durably committed but working projection "
+                f"rebuild failed ({exc}); reopen/reconcile required. "
+                "Do not retry redo."
+            ) from exc
         return redone
 
     # --- queries ------------------------------------------------------------
@@ -548,6 +567,153 @@ class EditingSession:
             **fields,
         )
 
+    def commit_prepared_event_group(
+        self,
+        events: list[CorrectionEvent],
+        *,
+        rebuild_projection: bool = True,
+        expected_cursor_event_seq: int | None = None,
+        expected_redo_high_water_seq: int | None = None,
+        authorized_holder_id: str | None = None,
+        decision_store: Any | None = None,
+    ) -> list[CorrectionEvent]:
+        """Commit a pre-sequenced, pre-grouped event list without reassignment.
+
+        Callers must validate scientific preconditions before invoking this.
+        Journal append/fsync + atomic cursor remain the durable boundary.
+
+        Immediately before journal append, live WriterLock ownership is
+        revalidated (in-process held state, on-disk holder identity, and the
+        original authorizing acquisition when provided). Prepared operations
+        may also bind the expected journal cursor / redo high-water so an
+        obsolete plan cannot authorize a write after intervening undo/redo or
+        append activity.
+        """
+
+        self._require_editing_gate(require_draft=True)
+        assert self.draft is not None
+        if not events:
+            raise EditingError("No events to commit.")
+        group_ids = {e.undo_group_id for e in events}
+        if len(group_ids) != 1 or None in group_ids or "" in group_ids:
+            raise EditingError(
+                "Prepared event group requires exactly one non-empty undo_group_id."
+            )
+        expected = int(self.draft.journal.cursor.next_event_seq)
+        for event in events:
+            if int(event.event_seq) != expected:
+                raise EditingError(
+                    f"Prepared event seq mismatch: expected {expected}, "
+                    f"got {event.event_seq}."
+                )
+            validate_event(event, n_dense=self.n_dense_samples, allow_reciprocal=False)
+            expected += 1
+        # Bind live ownership / prepared-state checks to the durable append path
+        # so authorization still runs if append_events is entered after planning.
+        self.draft.journal.pre_append_authorize = (
+            lambda: self._assert_final_write_authorization(
+                authorized_holder_id=authorized_holder_id,
+                decision_store=decision_store,
+                expected_cursor_event_seq=expected_cursor_event_seq,
+                expected_redo_high_water_seq=expected_redo_high_water_seq,
+            )
+        )
+        try:
+            self.draft.journal.append_events(list(events))
+        finally:
+            self.draft.journal.pre_append_authorize = None
+        self.draft.working_manifest["lifecycle_status"] = RUN_LIFECYCLE_IN_PROGRESS
+        if rebuild_projection:
+            self._rebuild_working_projection()
+            self._assert_no_upstream_mutation()
+        return list(events)
+
+    def _assert_final_write_authorization(
+        self,
+        *,
+        authorized_holder_id: str | None = None,
+        decision_store: Any | None = None,
+        expected_cursor_event_seq: int | None = None,
+        expected_redo_high_water_seq: int | None = None,
+    ) -> None:
+        """Live ownership + prepared-journal binding immediately before append."""
+
+        assert self.draft is not None
+        lock = self.draft.lock
+        if not lock.is_held or lock.holder_id is None:
+            raise EditingError(
+                "Final journal write requires a live held WriterLock."
+            )
+        on_disk = lock.read()
+        if on_disk is None or on_disk.holder_id != lock.holder_id:
+            raise EditingError(
+                "Final journal write requires live on-disk ownership of the "
+                "draft WriterLock."
+            )
+        if authorized_holder_id is not None and lock.holder_id != str(
+            authorized_holder_id
+        ):
+            raise EditingError(
+                "Final journal write requires the original authorizing "
+                "WriterLock acquisition."
+            )
+        if decision_store is not None:
+            store_draft = getattr(decision_store, "draft", None)
+            if store_draft is not self.draft:
+                raise EditingError(
+                    "Final journal write refused: decision store is not bound "
+                    "to the session working draft."
+                )
+            store_holder = getattr(decision_store, "authorized_holder_id", None)
+            if store_holder is None or store_holder != lock.holder_id:
+                raise EditingError(
+                    "Final journal write refused: decision store is not "
+                    "authorized by the current WriterLock acquisition."
+                )
+            store_pins = getattr(decision_store, "pins", None)
+            if store_pins is not None:
+                from behavioral_review.bulk_decisions import pins_from_working_draft
+
+                draft = self.draft
+                assert draft is not None
+                if store_pins != pins_from_working_draft(draft):
+                    raise EditingError(
+                        "Final journal write refused: decision-store pins are "
+                        "stale relative to the working draft."
+                    )
+        draft = self.draft
+        assert draft is not None
+        cursor = draft.journal.cursor
+        if expected_cursor_event_seq is not None and int(
+            cursor.cursor_event_seq
+        ) != int(expected_cursor_event_seq):
+            raise EditingError(
+                "Prepared event group is stale relative to the active journal "
+                f"cursor (expected {expected_cursor_event_seq}, "
+                f"got {cursor.cursor_event_seq})."
+            )
+        if expected_redo_high_water_seq is not None and int(
+            cursor.redo_high_water_seq
+        ) != int(expected_redo_high_water_seq):
+            raise EditingError(
+                "Prepared event group is stale relative to journal redo state "
+                f"(expected redo_high_water={expected_redo_high_water_seq}, "
+                f"got {cursor.redo_high_water_seq})."
+            )
+
+    def approve_bulk_label(
+        self,
+        store: Any,
+        inventory: Any,
+        *,
+        behavior_name: str,
+    ) -> Any:
+        """Approve one bulk-reviewable label via the headless bulk_apply API."""
+
+        from behavioral_review.bulk_apply import approve_bulk_label as _approve
+
+        return _approve(self, store, inventory, behavior_name=behavior_name)
+
     def _commit_events(self, events: list[CorrectionEvent]) -> list[CorrectionEvent]:
         self._require_editing_gate(require_draft=True)
         assert self.draft is not None
@@ -561,11 +727,9 @@ class EditingSession:
             event.undo_group_id = group
             validate_event(event, n_dense=self.n_dense_samples, allow_reciprocal=False)
             finalized.append(event)
-        self.draft.journal.append_events(finalized)
-        self.draft.working_manifest["lifecycle_status"] = RUN_LIFECYCLE_IN_PROGRESS
-        self._rebuild_working_projection()
-        self._assert_no_upstream_mutation()
-        return finalized
+        return self.commit_prepared_event_group(
+            finalized, rebuild_projection=True
+        )
 
     def _append_session_marker(self, marker: str) -> None:
         assert self.draft is not None

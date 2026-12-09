@@ -592,6 +592,18 @@ def _apply_exclusive(states: pd.DataFrame, event: CorrectionEvent) -> None:
             f"No state rows for exclusive write "
             f"direction=({focal},{partner}) interval=[{start},{end}]."
         )
+    payload = _parse_payload(event)
+    expected = payload.get("expected_label")
+    if expected is not None:
+        expected_label = str(expected)
+        current = states.loc[mask, "behavior_label"].astype(str)
+        if not bool((current == expected_label).all()):
+            unexpected = sorted({str(x) for x in current.tolist()})
+            raise EditingError(
+                "Exclusive write expected_label precondition failed for "
+                f"direction=({focal},{partner}) interval=[{start},{end}]: "
+                f"expected {expected_label!r}, found {unexpected!r}."
+            )
     states.loc[mask, "behavior_label"] = label
     if "label_reconstruction" in states.columns:
         states.loc[mask, "label_reconstruction"] = LABEL_RECONSTRUCTION_MANUAL

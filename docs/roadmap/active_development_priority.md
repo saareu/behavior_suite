@@ -1,8 +1,8 @@
 # Active Development Priority
 
-**Date:** 2026-12-07  
-**Integration baseline:** `14ca3094c4dfa15ba8d3800b67af9e71ce90afd4`  
-  (S10 UI next-priority record; PQ Sprints 4–5 deferred)
+**Date:** 2026-12-09  
+**Integration baseline:** `fee9d9f224631fc7e621e4f4d43ac5628abd2f95`  
+  (S10 Bulk Review Increment 1C start; PQ Sprints 4–5 remain deferred)
 
 ---
 
@@ -15,6 +15,9 @@
 | Product Quality Sprint 5 | Temporarily deferred (not canceled) |
 | Next active track | S10 Bulk Behavioral Review MVP (Sprint 1) |
 | Bulk Review Increment 1A | Architecturally accepted (scientific contract + stable inventory) |
+| Bulk Review Increment 1B | Architecturally accepted (pending decisions + WriterLock ownership) |
+| Bulk Review Increment 1C | Architecturally accepted (first-time Approve Label; D1–D4; Undo/Redo durable-cursor closure) |
+| Bulk Review Increments 1D–1E | Remaining Sprint 1 scope (not started; not authorized here) |
 
 ---
 

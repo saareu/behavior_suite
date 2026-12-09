@@ -3,7 +3,7 @@
 ## Implementation Contract (S10-B)
 
 **Status:** Binding design contract **accepted**. Sprint 1–4 headless APIs + Sprint 5 Group 4 GUI implemented; **operator laboratory acceptance passed 2026-10-29**. Remaining deferred MVP items frozen below (U2/U3/U6/U12/U15).  
-**Date:** 2026-10-29 (Sprint 5 GUI integration update); **2026-12-07** reviewed-only `undefined_reason` / Bulk Review MVP Increment 1A extension.  
+**Date:** 2026-10-29 (Sprint 5 GUI integration update); **2026-12-07** reviewed-only `undefined_reason` / Bulk Review MVP Increment 1A extension; **2026-12-09** Bulk Review Increment 1C architecturally accepted (first-time Approve Label + durable-cursor append/undo/redo).  
 **Authority:** Accepted S10-A audit (`architecture_audit.md`) + frozen upstream contracts:
 
 - S9-B `docs/subsystem_09/implementation_contract.md` (§1–§7 consumption surface; P1–P13; D8 prepared-video priority)
@@ -402,7 +402,7 @@ working_bouts = extract_behavior_bouts(working_states, fps=120, ...)
 | Order | Strict `event_seq` ascending |
 | Idempotent rebuild | Replaying `journal[0:cursor]` always yields the same working states |
 | Partial channel regen | Allowed optimization: regenerate bouts only for touched identities/channels — must match full collapse |
-| Provenance columns | Corrections update labels/preds; do not fabricate S7 probs; may set `label_reconstruction="manual_review"` on touched exclusive samples. Ordinary `set_exclusive_label→undefined` continues to stamp empty `undefined_reason` as `manual_review`. Bulk scientific removal (later increments) stamps `undefined_reason=manually_removed` via event payload; does not rewrite `hierarchy_residual_kind`. Historical `manual_review` reasons are not reinterpreted as `manually_removed`. |
+| Provenance columns | Corrections update labels/preds; do not fabricate S7 probs; may set `label_reconstruction="manual_review"` on touched exclusive samples. Ordinary `set_exclusive_label→undefined` continues to stamp empty `undefined_reason` as `manual_review`. Bulk scientific removal (Increment 1C Approve Label) stamps `undefined_reason=manually_removed` via event payload with `expected_label` precondition; does not rewrite `hierarchy_residual_kind`. Historical `manual_review` reasons are not reinterpreted as `manually_removed`. Authoritative whole-label approval is recorded by non-geometry journal op `bulk_label_approval_marker` and requires semantic inventory-bound group validation (structural counts alone are insufficient; see [`bulk_review_mvp.md`](bulk_review_mvp.md)). Durable scientific commit is the journal cursor replace; live WriterLock ownership is revalidated immediately before journal append. |
 
 ### 4.9 Undo / redo (U14)
 
@@ -413,6 +413,8 @@ working_bouts = extract_behavior_bouts(working_states, fps=120, ...)
 | New edit after undo | Truncate redo side (linear history); append new events |
 | Across restart | Cursor + journal persisted (§6) so undo/redo survives app restart |
 | Reset to baseline | Explicit command: cursor → 0 (keeps journal for audit) or branch new working review — MVP: cursor→0 with session marker |
+
+**Durable cursor (append, undo, redo):** `journal_cursor.json` atomic replace is the commit boundary for append, undo, and redo. Candidate cursor state is constructed first, persisted via temp→rename, then installed in memory only on success. A failed cursor write leaves the previously committed memory and disk cursors unchanged. After a confirmed durable cursor update, a later projection/session failure must not be reported as “cursor did not commit”; recover by reconstructing from the durable cursor (full draft reopen). Confirmed unsuccessful cursor writes may be retried; uncertain durable outcomes must not be auto-retried.
 
 S3 has undo only; S10 **requires redo**.
 
@@ -575,6 +577,8 @@ Persist:
 - `redo_high_water_seq` (max seq still redoable)
 
 Reopen restores undo/redo exactly.
+
+Undo/redo cursor updates use the same atomic temp→rename path as append’s durable cursor replace. In-memory `cursor_event_seq` advances or reverts only after that replace succeeds; crash or I/O failure mid-write leaves the last committed cursor authoritative on reopen.
 
 ### 6.5 Conflict and corruption detection
 

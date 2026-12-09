@@ -140,11 +140,14 @@ BULK_TASK_INVENTORY_SCHEMA_VERSION = "behavioral_review_bulk_task_inventory_v1"
 BULK_TASK_SCHEMA_VERSION = "behavioral_review_bulk_task_v1"
 BULK_REVIEW_DECISIONS_FILENAME = "bulk_review_decisions.json"
 BULK_DECISIONS_SCHEMA_VERSION = "behavioral_review_bulk_decisions_v1"
-# Proposed journal marker op for Increment 1C (not wired into KNOWN_OPS yet).
-PROPOSED_OP_BULK_LABEL_APPROVAL = "bulk_label_approval_marker"
-PROPOSED_BULK_APPROVAL_MARKER_SCHEMA_VERSION = (
+# Journal marker op for whole-label bulk approval (Increment 1C).
+OP_BULK_LABEL_APPROVAL = "bulk_label_approval_marker"
+# Compat alias retained from Increment 1B proposal naming.
+PROPOSED_OP_BULK_LABEL_APPROVAL = OP_BULK_LABEL_APPROVAL
+BULK_APPROVAL_MARKER_SCHEMA_VERSION = (
     "behavioral_review_bulk_label_approval_marker_v1"
 )
+PROPOSED_BULK_APPROVAL_MARKER_SCHEMA_VERSION = BULK_APPROVAL_MARKER_SCHEMA_VERSION
 
 # Pending bulk staging vocabulary (sidecar only; not scientific approval).
 BULK_STAGING_MODE_INITIAL = "initial"
@@ -182,6 +185,14 @@ EXCLUSIVE_ETHOGRAM_LABELS: tuple[str, ...] = (
 PARALLEL_CHANNELS: tuple[str, ...] = S8_PARALLEL_CHANNELS
 LABEL_ENGAGED_VALUE = LABEL_ENGAGED
 LABEL_UNDEFINED_VALUE = LABEL_UNDEFINED
+# Reviewed residual representation recorded on approval markers / removal payloads.
+BULK_APPROVAL_RESIDUAL_REPRESENTATION: dict[str, str] = {
+    "behavior_label": LABEL_UNDEFINED_VALUE,
+    "undefined_reason": UNDEFINED_REASON_MANUALLY_REMOVED,
+    "label_reconstruction": LABEL_RECONSTRUCTION_MANUAL,
+    "exclusive_pred_policy": "clear_to_zero",
+    "hierarchy_residual_kind_policy": "preserve",
+}
 
 # Evidence availability vocabulary (display only; not science rewrite).
 EVIDENCE_AVAILABLE = "available"
@@ -256,9 +267,9 @@ GEOMETRY_CHANGING_OPS = frozenset(
 )
 STATUS_OPS = frozenset({OP_SET_BOUT_REVIEW_STATUS})
 NOTE_OPS = frozenset({OP_ADD_NOTE, OP_EDIT_NOTE, OP_DELETE_NOTE})
-KNOWN_OPS = frozenset(
-    FRAMEWISE_OPS | STATUS_OPS | NOTE_OPS | {OP_SESSION_MARKER}
-)
+# Non-geometry markers: session lifecycle + bulk label approval authority.
+MARKER_OPS = frozenset({OP_SESSION_MARKER, OP_BULK_LABEL_APPROVAL})
+KNOWN_OPS = frozenset(FRAMEWISE_OPS | STATUS_OPS | NOTE_OPS | MARKER_OPS)
 
 VOID_REASON_GEOMETRY_CHANGED = "geometry_changed"
 RUN_LIFECYCLE_NOT_STARTED = "not_started"
@@ -403,6 +414,10 @@ class DraftError(BehavioralReviewError):
 
 class BulkDecisionError(BehavioralReviewError):
     """Pending bulk-review decision staging / sidecar persistence failure."""
+
+
+class BulkApprovalError(BehavioralReviewError):
+    """Whole-label bulk approval precondition / conflict / commit failure."""
 
 
 class PublicationError(BehavioralReviewError):
