@@ -28,6 +28,7 @@ from behavioral_review.bulk_apply import (
     _failure_result,
     _resolve_retained_status_target,
     _scientific_commit_outcome,
+    _session_regeneration_strategy,
     active_scientific_approval_for_label,
     journal_authoritative_epochs_for_session,
 )
@@ -227,6 +228,8 @@ class _ReapprovalPlan:
     ownership_by_task: dict[str, dict[str, Any]] = field(default_factory=dict)
     timing_ms: dict[str, float] = field(default_factory=dict)
     regeneration_count_estimate: int = 0
+    regeneration_count_measured: int = 0
+    regeneration_strategy: str = "batch_bulk_framewise"
 
 
 # Conflict classes / resolution paths
@@ -532,10 +535,11 @@ def reapprove_bulk_label(
     )
     plan.timing_ms["compile_ms"] = (time.perf_counter() - t_compile) * 1000.0
     plan.regeneration_count_estimate = len(plan.newly_remove) + len(plan.restore)
+    plan.regeneration_strategy = _session_regeneration_strategy(session)
 
     t_proj = time.perf_counter()
     try:
-        _dry_run_projection(session, events)
+        preview_regens = _dry_run_projection(session, events)
     except Exception as exc:  # noqa: BLE001
         plan.timing_ms["projection_preview_ms"] = (
             time.perf_counter() - t_proj
@@ -548,8 +552,10 @@ def reapprove_bulk_label(
             validation_error=f"Projection preview failed before commit: {exc}",
             timing_ms=plan.timing_ms,
             regeneration_count_estimate=plan.regeneration_count_estimate,
+            regeneration_strategy=plan.regeneration_strategy,
         )
     plan.timing_ms["projection_preview_ms"] = (time.perf_counter() - t_proj) * 1000.0
+    plan.timing_ms["projection_preview_regeneration_count"] = float(preview_regens)
 
     t_commit = time.perf_counter()
     try:
@@ -570,6 +576,8 @@ def reapprove_bulk_label(
             validation_error=str(exc),
             timing_ms=plan.timing_ms,
             regeneration_count_estimate=plan.regeneration_count_estimate,
+            regeneration_count_measured=preview_regens,
+            regeneration_strategy=plan.regeneration_strategy,
         )
     try:
         finalized = session.commit_prepared_event_group(
@@ -616,6 +624,8 @@ def reapprove_bulk_label(
                 newly_removed_task_ids=tuple(
                     t.task_id.encode() for t in plan.newly_remove
                 ),
+                regeneration_count_measured=preview_regens,
+                regeneration_strategy=plan.regeneration_strategy,
             )
         if commit_state == "uncertain":
             return _failure_result(
@@ -630,6 +640,8 @@ def reapprove_bulk_label(
                 ),
                 timing_ms=plan.timing_ms,
                 regeneration_count_estimate=plan.regeneration_count_estimate,
+                regeneration_count_measured=preview_regens,
+                regeneration_strategy=plan.regeneration_strategy,
             )
         return _failure_result(
             behavior_name=label,
@@ -639,8 +651,16 @@ def reapprove_bulk_label(
             validation_error=f"Scientific journal commit failed: {exc}",
             timing_ms=plan.timing_ms,
             regeneration_count_estimate=plan.regeneration_count_estimate,
+            regeneration_count_measured=preview_regens,
+            regeneration_strategy=plan.regeneration_strategy,
         )
     plan.timing_ms["journal_commit_ms"] = (time.perf_counter() - t_commit) * 1000.0
+    commit_regens = int(
+        (session.apply_meta or {}).get("regeneration_count_measured", 0)
+    )
+    plan.timing_ms["commit_rebuild_regeneration_count"] = float(commit_regens)
+    measured_total = int(preview_regens) + int(commit_regens)
+    plan.regeneration_count_measured = measured_total
 
     t_side = time.perf_counter()
     sidecar_error: str | None = None
@@ -725,6 +745,8 @@ def reapprove_bulk_label(
         prior_epoch_id=plan.prior_epoch.epoch_id,
         restored_task_ids=tuple(t.task_id.encode() for t in plan.restore),
         newly_removed_task_ids=tuple(t.task_id.encode() for t in plan.newly_remove),
+        regeneration_count_measured=measured_total,
+        regeneration_strategy=plan.regeneration_strategy,
     )
 
 
@@ -1161,6 +1183,7 @@ def _validate_and_plan_reapproval(
             source_s6_run_id=session.inspection.source.source_s6_run_id,
             automated_bouts=session.inspection.source.behavior_bouts,
             sync_index=session.inspection.source.sync_index,
+            regeneration_strategy=_session_regeneration_strategy(session),
         )
     except Exception as exc:  # noqa: BLE001
         raise BulkApprovalError(

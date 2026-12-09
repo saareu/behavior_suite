@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Callable
+from typing import Any, Literal
 
 import pandas as pd  # type: ignore[import-untyped]
 
@@ -41,6 +42,29 @@ _REVIEWED_LOOKUP_OPS = frozenset(
     }
 )
 
+# Increment 1E: sequential reference vs scoped bulk batch regeneration.
+REGEN_STRATEGY_SEQUENTIAL: Literal["sequential"] = "sequential"
+REGEN_STRATEGY_BATCH_BULK_FRAMEWISE: Literal["batch_bulk_framewise"] = (
+    "batch_bulk_framewise"
+)
+RegenerationStrategy = Literal["sequential", "batch_bulk_framewise"]
+DEFAULT_REGENERATION_STRATEGY: RegenerationStrategy = (
+    REGEN_STRATEGY_BATCH_BULK_FRAMEWISE
+)
+
+
+def is_batchable_bulk_exclusive_event(event: CorrectionEvent) -> bool:
+    """True for bulk removal/restoration exclusive writes eligible for batch regen.
+
+    Only explicitly tagged bulk scientific framewise ops are batchable. Ordinary
+    Detailed Review exclusive writes and trim/split/merge remain sequential.
+    """
+
+    if event.op != OP_SET_EXCLUSIVE_LABEL:
+        return False
+    payload = _parse_payload(event)
+    return bool(payload.get("bulk_removal") or payload.get("bulk_restoration"))
+
 
 def replay_active_correction_chain(
     baseline_states: pd.DataFrame,
@@ -53,6 +77,8 @@ def replay_active_correction_chain(
     source_s6_run_id: str | None,
     automated_bouts: pd.DataFrame | None,
     sync_index: pd.DataFrame | None,
+    regeneration_strategy: RegenerationStrategy = DEFAULT_REGENERATION_STRATEGY,
+    on_regeneration: Callable[[], None] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, list[tuple[int, int]]], int]:
     """Replay active journal events and regenerate reviewed bouts.
 
@@ -62,14 +88,29 @@ def replay_active_correction_chain(
     - empty / non-framewise chains regenerate once
     - framewise label/pred ops regenerate after mutation only
     - trim/split/merge still regenerate before (lookup) and after mutation
+    - ``batch_bulk_framewise`` defers regeneration across consecutive bulk
+      removal/restoration exclusive writes (Increment 1E); falls back to
+      per-event regeneration for non-batchable framewise ops
+
+    ``on_regeneration`` is an optional profiling hook invoked on each actual
+    ``regenerate_reviewed_bouts`` call (measured invocation count).
     """
+
+    if regeneration_strategy not in (
+        REGEN_STRATEGY_SEQUENTIAL,
+        REGEN_STRATEGY_BATCH_BULK_FRAMEWISE,
+    ):
+        raise EditingError(
+            f"Unsupported regeneration_strategy: {regeneration_strategy!r}."
+        )
 
     working = baseline_states.copy()
     reviewed: pd.DataFrame | None = None
     merged_changed: dict[str, list[tuple[int, int]]] = {}
+    deferred_bulk_batch = False
 
     def _regen() -> pd.DataFrame:
-        nonlocal reviewed
+        nonlocal reviewed, deferred_bulk_batch
         reviewed = regenerate_reviewed_bouts(
             working,
             review_run_id=review_run_id,
@@ -80,10 +121,17 @@ def replay_active_correction_chain(
             automated_bouts=automated_bouts,
             sync_index=sync_index,
         )
+        deferred_bulk_batch = False
+        if on_regeneration is not None:
+            on_regeneration()
         return reviewed
 
+    batch_bulk = regeneration_strategy == REGEN_STRATEGY_BATCH_BULK_FRAMEWISE
+
     for event in active:
-        if event.op in _REVIEWED_LOOKUP_OPS and reviewed is None:
+        if event.op in _REVIEWED_LOOKUP_OPS and (
+            reviewed is None or deferred_bulk_batch
+        ):
             _regen()
         working, meta = apply_events_to_states(
             working,
@@ -94,10 +142,15 @@ def replay_active_correction_chain(
         )
         for ch, spans in (meta.get("changed_intervals") or {}).items():
             merged_changed.setdefault(ch, []).extend(spans)
-        if event.op in FRAMEWISE_OPS:
-            _regen()
+        if event.op not in FRAMEWISE_OPS:
+            continue
+        if batch_bulk and is_batchable_bulk_exclusive_event(event):
+            # Consecutive bulk exclusive writes share one post-run regeneration.
+            deferred_bulk_batch = True
+            continue
+        _regen()
 
-    if reviewed is None:
+    if reviewed is None or deferred_bulk_batch:
         _regen()
     assert reviewed is not None
     changed = {

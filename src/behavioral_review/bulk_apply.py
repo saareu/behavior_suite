@@ -17,7 +17,11 @@ from uuid import uuid4
 
 import pandas as pd  # type: ignore[import-untyped]
 
-from behavioral_review.apply import replay_active_correction_chain
+from behavioral_review.apply import (
+    DEFAULT_REGENERATION_STRATEGY,
+    RegenerationStrategy,
+    replay_active_correction_chain,
+)
 from behavioral_review.bulk_decisions import (
     AuthoritativeApprovalEpoch,
     BulkDecisionStore,
@@ -103,6 +107,8 @@ class BulkLabelApprovalResult:
     prior_epoch_id: str | None = None
     restored_task_ids: tuple[str, ...] = ()
     newly_removed_task_ids: tuple[str, ...] = ()
+    regeneration_count_measured: int = 0
+    regeneration_strategy: str = DEFAULT_REGENERATION_STRATEGY
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -128,6 +134,8 @@ class BulkLabelApprovalResult:
             "prior_epoch_id": self.prior_epoch_id,
             "restored_task_ids": list(self.restored_task_ids),
             "newly_removed_task_ids": list(self.newly_removed_task_ids),
+            "regeneration_count_measured": int(self.regeneration_count_measured),
+            "regeneration_strategy": self.regeneration_strategy,
         }
 
 
@@ -144,6 +152,8 @@ class _ApprovalPlan:
     retained_targets: dict[str, tuple[str, str]] = field(default_factory=dict)
     timing_ms: dict[str, float] = field(default_factory=dict)
     regeneration_count_estimate: int = 0
+    regeneration_count_measured: int = 0
+    regeneration_strategy: str = DEFAULT_REGENERATION_STRATEGY
 
 
 def approve_bulk_label(
@@ -222,10 +232,11 @@ def approve_bulk_label(
     )
     plan.timing_ms["compile_ms"] = (time.perf_counter() - t_compile) * 1000.0
     plan.regeneration_count_estimate = len(plan.rejected)
+    plan.regeneration_strategy = _session_regeneration_strategy(session)
 
     t_proj = time.perf_counter()
     try:
-        _dry_run_projection(session, events)
+        preview_regens = _dry_run_projection(session, events)
     except Exception as exc:  # noqa: BLE001 - fail closed before commit
         plan.timing_ms["projection_preview_ms"] = (
             time.perf_counter() - t_proj
@@ -238,8 +249,10 @@ def approve_bulk_label(
             validation_error=f"Projection preview failed before commit: {exc}",
             timing_ms=plan.timing_ms,
             regeneration_count_estimate=plan.regeneration_count_estimate,
+            regeneration_strategy=plan.regeneration_strategy,
         )
     plan.timing_ms["projection_preview_ms"] = (time.perf_counter() - t_proj) * 1000.0
+    plan.timing_ms["projection_preview_regeneration_count"] = float(preview_regens)
 
     t_commit = time.perf_counter()
     # Re-check live parent authorization after potentially expensive preview work.
@@ -255,6 +268,8 @@ def approve_bulk_label(
             validation_error=str(exc),
             timing_ms=plan.timing_ms,
             regeneration_count_estimate=plan.regeneration_count_estimate,
+            regeneration_count_measured=preview_regens,
+            regeneration_strategy=plan.regeneration_strategy,
         )
     try:
         finalized = session.commit_prepared_event_group(
@@ -295,6 +310,8 @@ def approve_bulk_label(
                 timing_ms=dict(plan.timing_ms),
                 regeneration_count_estimate=plan.regeneration_count_estimate,
                 committed_event_ops=tuple(e.op for e in events),
+                regeneration_count_measured=preview_regens,
+                regeneration_strategy=plan.regeneration_strategy,
             )
         if commit_state == "uncertain":
             return _failure_result(
@@ -309,6 +326,8 @@ def approve_bulk_label(
                 ),
                 timing_ms=plan.timing_ms,
                 regeneration_count_estimate=plan.regeneration_count_estimate,
+                regeneration_count_measured=preview_regens,
+                regeneration_strategy=plan.regeneration_strategy,
             )
         return _failure_result(
             behavior_name=label,
@@ -318,8 +337,16 @@ def approve_bulk_label(
             validation_error=f"Scientific journal commit failed: {exc}",
             timing_ms=plan.timing_ms,
             regeneration_count_estimate=plan.regeneration_count_estimate,
+            regeneration_count_measured=preview_regens,
+            regeneration_strategy=plan.regeneration_strategy,
         )
     plan.timing_ms["journal_commit_ms"] = (time.perf_counter() - t_commit) * 1000.0
+    commit_regens = int(
+        (session.apply_meta or {}).get("regeneration_count_measured", 0)
+    )
+    plan.timing_ms["commit_rebuild_regeneration_count"] = float(commit_regens)
+    measured_total = int(preview_regens) + int(commit_regens)
+    plan.regeneration_count_measured = measured_total
 
     t_side = time.perf_counter()
     sidecar_error: str | None = None
@@ -362,6 +389,8 @@ def approve_bulk_label(
         timing_ms=dict(plan.timing_ms),
         regeneration_count_estimate=plan.regeneration_count_estimate,
         committed_event_ops=tuple(e.op for e in finalized),
+        regeneration_count_measured=measured_total,
+        regeneration_strategy=plan.regeneration_strategy,
     )
 
 
@@ -563,6 +592,7 @@ def _validate_and_plan(
                     source_s6_run_id=session.inspection.source.source_s6_run_id,
                     automated_bouts=session.inspection.source.behavior_bouts,
                     sync_index=session.inspection.source.sync_index,
+                    regeneration_strategy=_session_regeneration_strategy(session),
                 )
             except Exception as exc:  # noqa: BLE001
                 raise BulkApprovalError(
@@ -824,11 +854,27 @@ def _build_removal_event(
     return event
 
 
+def _session_regeneration_strategy(session: EditingSession) -> RegenerationStrategy:
+    strategy = getattr(
+        session, "projection_regeneration_strategy", DEFAULT_REGENERATION_STRATEGY
+    )
+    if strategy not in (
+        "sequential",
+        "batch_bulk_framewise",
+    ):
+        return DEFAULT_REGENERATION_STRATEGY
+    return strategy
+
+
 def _dry_run_projection(
     session: EditingSession,
     events: Sequence[CorrectionEvent],
-) -> None:
-    """Validate + preview replay without advancing the durable cursor."""
+) -> int:
+    """Validate + preview replay without advancing the durable cursor.
+
+    Returns the measured ``regenerate_reviewed_bouts`` invocation count for this
+    preview replay (inclusive of nested regenerations inside the chain).
+    """
 
     assert session.draft is not None
     if session.baseline_states is None:
@@ -837,6 +883,12 @@ def _dry_run_projection(
     for event in events:
         validate_event(event, n_dense=session.n_dense_samples, allow_reciprocal=False)
     active = list(session.draft.journal.active_events()) + list(events)
+    regeneration_count = 0
+
+    def _count() -> None:
+        nonlocal regeneration_count
+        regeneration_count += 1
+
     replay_active_correction_chain(
         session.baseline_states,
         active,
@@ -847,7 +899,10 @@ def _dry_run_projection(
         source_s6_run_id=session.inspection.source.source_s6_run_id,
         automated_bouts=session.inspection.source.behavior_bouts,
         sync_index=session.inspection.source.sync_index,
+        regeneration_strategy=_session_regeneration_strategy(session),
+        on_regeneration=_count,
     )
+    return int(regeneration_count)
 
 
 def _direction_interval_mask(
@@ -978,6 +1033,8 @@ def _failure_result(
     validation_error: str,
     timing_ms: Mapping[str, float],
     regeneration_count_estimate: int = 0,
+    regeneration_count_measured: int = 0,
+    regeneration_strategy: str = DEFAULT_REGENERATION_STRATEGY,
     conflicts: Sequence[BulkApprovalConflict] = (),
 ) -> BulkLabelApprovalResult:
     return BulkLabelApprovalResult(
@@ -998,4 +1055,6 @@ def _failure_result(
         validation_error=validation_error,
         timing_ms=dict(timing_ms),
         regeneration_count_estimate=regeneration_count_estimate,
+        regeneration_count_measured=regeneration_count_measured,
+        regeneration_strategy=regeneration_strategy,
     )

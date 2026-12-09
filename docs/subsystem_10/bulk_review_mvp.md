@@ -1,15 +1,15 @@
 # Subsystem 10 — Bulk Behavioral Review MVP
 
-**Status:** Increment 1A **architecturally accepted**. Increment 1B **architecturally accepted**. Increment 1C **architecturally accepted**. Increment 1D **architecturally accepted** (Reopen / Reapprove / conflicts / recovery; Defect A/B + preservation-vs-mutation ownership corrections included). Sprint 1 remains incomplete (1E remains). Do **not** begin Increment 1E from this closure alone.
+**Status:** Increment 1A **architecturally accepted**. Increment 1B **architecturally accepted**. Increment 1C **architecturally accepted**. Increment 1D **architecturally accepted**. Increment 1E **architecturally accepted** (scoped batch regeneration + paired equivalence + headless Core acceptance). Increments **1A–1E complete**. **Sprint 1 — Bulk Review Core — complete** (headless Core acceptance only). Do **not** mark the entire Bulk Review MVP or S10 complete. Do **not** begin Sprint 2 GUI work from this closure alone.
 
-**Architectural acceptance (Increment 1D):** accepted against start baseline `eff415ee916fba967606f4a35858ce451904f137`. Defect A (unchanged reapproval staging finalization), Defect B (marker-v2 latest applicable predecessor authority), and the preservation-versus-mutation ownership policy are closed. Commit/push authorized for Increment 1D only.
+**Architectural acceptance (Increment 1E):** accepted against start baseline `b12517f4aa00c33fe7bf1b092fd8e3286d51269b`. Scoped batch regeneration, sequential-reference equivalence, historical journal compatibility, measured performance evidence, and headless Core acceptance are closed. Commit/push authorized for Increment 1E / Sprint 1 Core closure only.
 
 **Date:** 2026-12-09  
-**Baseline (1D start):** `eff415ee916fba967606f4a35858ce451904f137`  
-**Scope (1D):** Qt-independent Reopen Label; Reapprove Label with compensating restoration/removal; journal-derived ownership; structured conflict/validity contract; reapproval marker v2; undo/redo + branch-truncation reconciliation; post-commit sidecar recovery.  
-**Non-scope (1D):** Batch regeneration (1E); Force Override; selective global undo of arbitrary older groups; Bulk GUI; gallery crop/overlays/playback; global replay redesign; Product Quality Sprint 4; S8/S9 mutation; publication rule changes.
+**Baseline (1E start):** `b12517f4aa00c33fe7bf1b092fd8e3286d51269b` (integrated 1D on remote main)  
+**Scope (1E):** Profile sequential reference; scoped batch regeneration for consecutive bulk removal/restoration exclusive writes; paired sequential↔optimized equivalence; measured performance evidence; headless Core acceptance scenario; retain all 1A–1D safety/authority contracts.  
+**Non-scope (1E / Sprint 1 closure):** Animated Label Gallery (Sprint 2 — **next planned sprint, not started**); Interactive Bulk Review UI (Sprint 3); Focal Identity/Crop (Sprint 4); laboratory MVP acceptance (Sprint 5); global replay redesign; new journal/artifact formats; new locking; Force Override; ownership re-bind; multi-session review; Product Quality Sprint 4; S8/S9 mutation; GUI/controller wiring.
 
-Binding decisions: Phase 2 Architecture Report + Final Architecture Addendum (accepted), including scientific residual `undefined` + `undefined_reason="manually_removed"`. Increments 1A–1D are accepted; 1D reuses 1A–1C inventory, staging, first-approval, D1–D4, and durable-cursor contracts.
+Binding decisions: Phase 2 Architecture Report + Final Architecture Addendum (accepted), including scientific residual `undefined` + `undefined_reason="manually_removed"`. Increments 1A–1D remain the scientific sequential reference; 1E adds an internal regeneration strategy without weakening accepted safety guarantees.
 
 Frozen deferred MVP items remain: **U2** reciprocal tools; **U3** `uncertain`; **U6** reviewed CSV/media exports; **U12** stale-parent publish prohibited; **U15** ordinary Reject status-only.
 
@@ -28,7 +28,8 @@ Bulk false-positive review lets a researcher mark exclusive automated detections
 | Immutable S8/S9 automated science | Rerunning or modifying S8 arbitration |
 | Pending reject/restore staging in draft sidecar (1B) | Treating pending marks as scientific acceptance |
 | First-time whole-label Approve Label (1C) | Force Override / selective global undo |
-| Reopen / reapprove / compensating restore (1D) | Batch regeneration equivalence (1E) |
+| Reopen / reapprove / compensating restore (1D) | Animated gallery / Bulk GUI (Sprint 2+) |
+| Scoped batch regeneration + paired equivalence (1E) | Global replay redesign / new journal formats |
 
 `undefined` exclusive bouts are **not** bulk-reviewable positives (they are residuals, including post-removal).
 
@@ -102,9 +103,9 @@ Bulk workspace:
 | **1B** | Pending decision sidecar; reopen staging; journal-derived approval detection / reconcile helpers; live write-time WriterLock ownership | **Architecturally accepted** |
 | **1C** | First-time Approve Label; conflict scan; scientific removals + retained acceptances + marker; one-group commit; D1–D4 + Undo/Redo durable-cursor closure | **Architecturally accepted** |
 | **1D** | Scientific reopen/reapprove; compensating restoration; journal ownership; conflict policy; undo/redo/restart reconciliation | **Architecturally accepted** |
-| **1E** | Scoped batch regeneration + paired sequential equivalence; headless fault integration polish | Planned (not started; blocked until separately authorized) |
+| **1E** | Scoped batch regeneration + paired sequential equivalence; headless Core acceptance evidence | **Architecturally accepted** |
 
-Sprint 1 is **not** complete until Increment 1E is authorized and accepted.
+**Sprint 1 — Bulk Review Core — complete** (Increments 1A–1E). This is headless Core acceptance, not GUI or laboratory acceptance. **Sprint 2 — Animated Label Gallery** is the next planned sprint and is **not started**.
 
 GUI gallery/crop/playback belong to later product sprints after Sprint 1 science core.
 
@@ -118,13 +119,14 @@ Package: `src/behavioral_review/` (Qt-free).
 | --- | --- |
 | `contracts.py` | Reviewed `undefined_reason` vocabulary; bulk inventory + decisions schema stamps; evidence `manual_removal`; `OP_BULK_LABEL_APPROVAL` in `KNOWN_OPS` / `MARKER_OPS` |
 | `undefined_reasons.py` | Reason normalize/classify; evidence mapping; QC summary helper |
-| `apply.py` | Ordinary undefined stamp unchanged; bulk removal may request `manually_removed` + `expected_label` precondition |
+| `apply.py` | Ordinary undefined stamp unchanged; bulk removal may request `manually_removed` + `expected_label` precondition; 1E `regeneration_strategy` (`sequential` reference / default `batch_bulk_framewise`) |
 | `ethogram.py` | Display evidence: `manually_removed` ≠ unobserved automation |
 | `qc.py` | Additive reason-aware undefined summaries; total-label coverage preserved |
 | `bulk_tasks.py` | Immutable automated exclusive task inventory (1A) |
 | `bulk_decisions.py` | Sparse pending decision store + sidecar persistence + approval-boundary helpers + journal epoch extraction (1B/1C) |
-| `bulk_apply.py` | First-time whole-label Approve Label API (1C) |
-| `bulk_reopen.py` | Reopen / reapprove / validity / ownership / reconciliation (1D) |
+| `bulk_apply.py` | First-time whole-label Approve Label API (1C); measured regeneration counts (1E) |
+| `bulk_reopen.py` | Reopen / reapprove / validity / ownership / reconciliation (1D); measured regeneration counts (1E) |
+| `editing.py` | Session projection rebuild honors regeneration strategy (1E internal; not a user-facing mode) |
 
 ### Primary entry points
 
@@ -369,11 +371,9 @@ Publication eligibility rules are unchanged. Published artifacts reflect committ
 
 **Exact fixture limitations:** synthetic mini-packages remain ineligible without test-only `patch_s9_currently_eligible` / `hold_s9_currently_eligible`. Those patches are not laboratory end-to-end acceptance evidence and do not claim NAS validation or measured batch-regeneration performance.
 
-### Performance limitations (1C reference path)
+### Performance note (superseded by Increment 1E)
 
-1C uses the existing sequential replay/regeneration path. Each rejected removal currently triggers a regeneration during replay (`regeneration_count_estimate ≈ n_rejected`). No global replay optimization and no batch-regeneration equivalence suite in this increment (reserved for **1E**).
-
-Representative local Windows NTFS `tmp_path` timings are collected in `BulkLabelApprovalResult.timing_ms` (`validation_and_conflict_ms`, `compile_ms`, `projection_preview_ms`, `journal_commit_ms`, `sidecar_reconcile_ms`). Soft / machine-dependent only; no hard performance gates.
+1C originally used the sequential replay/regeneration path (`regeneration_count_estimate ≈ n_rejected` framewise removals). Increment 1E retains that path as the scientific reference (`regeneration_strategy="sequential"`) and adopts scoped batch regeneration by default. See §12.
 
 ---
 
@@ -535,41 +535,275 @@ Journal remains authoritative for applied science. Pending decisions remain auth
 
 - No Force Override / ownership re-bind / per-sample ownership columns.
 - No selective global undo of arbitrary older groups while preserving later unrelated science beyond whole-group undo of the latest approval/reapproval.
-- Sequential regeneration reference path only (batch optimization is 1E).
 - Synthetic eligibility patches remain test-only and are not laboratory acceptance evidence.
 - Callers must discard/reopen `BulkDecisionStore` after WriterLock release/reacquire.
 - Restoration fixture evidence uses the established 1C synthetic package: `hierarchy_residual_kind="engaged_valid"` on engaged cells (non-empty where the scientific contract already provides it). Approach cells remain empty residual-kind; no new residual-kind meanings were invented.
 - Automatic GUI/controller reconciliation after cursor moves is deferred; explicit API only.
 
-### Explicit Increment 1E boundaries
+---
 
-- Scoped batch regeneration + paired sequential equivalence tests.
-- Performance optimization beyond measured reference timings.
-- Broader fault-integration polish reserved for 1E where not already covered by 1C/1D recovery.
+## 12. Increment 1E — Performance, batch equivalence, Core acceptance
+
+### Sequential reference
+
+The accepted 1C/1D scientific path remains available as
+`regeneration_strategy="sequential"` on `replay_active_correction_chain` /
+`EditingSession.set_projection_regeneration_strategy`. Under sequential replay,
+every framewise journal op triggers one `regenerate_reviewed_bouts` call after
+mutation (trim/split/merge also regenerate before lookup). R9 status voiding
+continues to use event touch masks against the final overlay replay and does
+not depend on intermediate bout tables between consecutive exclusive writes.
+
+### Profiling methodology
+
+- Harness: `tests/behavioral_review/_bulk_1e_fixtures.py` + soft evidence in
+  `tests/behavioral_review/test_bulk_review_1e.py`.
+- Instrumentation: optional `on_regeneration` callback counts **actual**
+  `regenerate_reviewed_bouts` invocations (inclusive of nested calls inside one
+  chain). Approval results expose:
+  - `regeneration_count_estimate` (theoretical: rejected / compensating writes)
+  - `regeneration_count_measured` (preview + commit rebuild, inclusive)
+  - `timing_ms.projection_preview_regeneration_count`
+  - `timing_ms.commit_rebuild_regeneration_count`
+- Fixtures: small 1C correctness package; scaled multi-label package with both
+  focals, engaged / mutually_disengaged, Contact/SBS; longer journals via
+  multi-epoch reapproval + Detailed Review writes.
+- Synthetic eligibility via `hold_s9_currently_eligible` /
+  `patch_s9_currently_eligible` remains **test-only** and is disclosed on every
+  report. Not laboratory or NAS validation.
+
+### Profiling findings (local Windows NTFS `tmp_path`)
+
+Dominant cost for multi-rejection approvals is repeated
+`extract_behavior_bouts` regeneration during projection preview **and** durable
+commit rebuild. Validation/authority/ownership scanning and sidecar reconcile
+are comparatively small on synthetic packages.
+
+Latest measured local benchmark results (extended harness; soft /
+machine-dependent):
+
+| Framewise changes | Sequential ms | Batch ms | Sequential regens | Batch regens |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 204 | 209 | 2 | 2 |
+| 1 | 305 | 266 | 2 | 2 |
+| 10 | 2453 | 395 | 20 | 2 |
+| 50 | 10635 | 758 | 100 | 2 |
+| 100 | 23271 | 1597 | 200 | 2 |
+| 250 | not measured | 2924 | not measured | 2 |
+
+Mixed reapproval (restore + new removal): sequential approximately 2097 ms /
+20 measured regenerations; batch approximately 515 ms / 2 measured
+regenerations. Longer active history (approach + engaged + reapproval;
+epochs=3): batch ~235 ms / measured 2 (soft local evidence only).
+
+**Explicit performance disclosure:**
+
+- These are synthetic local Windows NTFS measurements.
+- The extended benchmark uses single timed runs per cell.
+- Dense fixture sizes are much smaller than full laboratory sessions.
+- No representative full-session latency guarantee has been established.
+- The 250-correction sequential result was not measured.
+- NAS performance remains unmeasured.
+- Do **not** extrapolate these timings as measured laboratory performance.
+
+`regeneration_count_estimate` remains `n_rejected` (or removals+restores) and
+must not be confused with measured invocation counts. Soft-benchmark setup may
+use a single sidecar persist for many marks (test harness only); production
+`mark_rejected` remains per-call durable.
+
+### Adopted optimization
+
+**Selected:** `regeneration_strategy="batch_bulk_framewise"` (default).
+
+Supported scope (exact eligibility):
+
+- Only `set_exclusive_label` events whose payload has truthy `bulk_removal` or
+  `bulk_restoration` are batchable (`is_batchable_bulk_exclusive_event`).
+- Dense mutations and `expected_label` / `expected_undefined_reason`
+  preconditions still run in original event order; only
+  `regenerate_reviewed_bouts` is deferred.
+- Status ops, notes, session markers, and bulk approval markers are
+  **not** framewise and therefore do not flush a deferred batch. They do not
+  mutate ethogram dense science; overlay/status projection is rebuilt from the
+  final reviewed table after regeneration. Sharing one regeneration across
+  bulk writes interleaved only with these non-framewise events (including
+  across adjacent undo groups that contain only bulk writes + status/marker
+  events) is scientifically equivalent because regeneration is a pure function
+  of the dense working states.
+- Flush / regenerate boundaries under `batch_bulk_framewise`:
+  - before trim/split/merge when no reviewed table exists or a bulk batch is
+    pending (lookup requires up-to-date reviewed geometry);
+  - after any non-batchable framewise op (ordinary exclusive/parallel write or
+    trim/split/merge mutation);
+  - at end of replay when a batch is still pending or no reviewed table exists.
+- Ordinary Detailed Review exclusive/parallel writes are **not** batched with
+  bulk writes; encountering one applies the ordinary mutation then regenerates
+  (covering any previously deferred bulk dense mutations as well).
+- No new journal, projection cache, results format, database, global replay
+  rewrite, or locking protocol.
+
+Fallback / sequential conditions:
+
+- Strategy forced to `"sequential"` (paired tests / reference harness).
+- Non-batchable framewise ops (ordinary exclusive, parallel, trim/split/merge)
+  force per-op regeneration (sequential fallback for that event).
+- Empty or non-framewise chains still regenerate once for a reviewed table.
+- Historical journals and artifacts need no migration; strategy is an internal
+  replay parameter (default batch; publication uses the same default).
+
+### Equivalence proof strategy
+
+Paired runs use the same immutable automated source shape, pending intent, and
+event order under both strategies. Comparisons cover dense scientific fields,
+reviewed bout geometry + S8 lineage, review statuses (including R9 voiding),
+approval markers/authority payloads (with run-local UUID normalization),
+derived authoritative epochs, cursor high-water, undo/redo, and publication
+through the existing pathway.
+
+Independent paired sessions normalize only non-authoritative identifiers:
+
+- `epoch_id` / `prior_epoch_id` / `prior_approval_epoch_id`
+- `undo_group_id` (encounter-ordered)
+- `review_run_id`
+- carried-forward opaque epoch / removal event refs
+- review-run-scoped reviewed bout id **strings** (presence retained; exact
+  string compared separately)
+
+Not normalized: `bulk_task_id`, source S8 / package bout ids, directional
+geometry, labels/residuals, task binding, ownership evidence structure, status
+target kinds with stable source ids, event ordering/sequences.
+
+Same-event-sequence proof (`replay_same_events_both_strategies`) requires
+**exact** `reviewed_bout_id` equality for identical baseline + journal under
+both strategies (deterministic `rb__{review_run_id}__...` identity).
+
+### Durability and fault recovery
+
+1C D1–D4 and 1D authority/ownership/recovery regressions remain binding and are
+rerun with the default optimized strategy where applicable. Optimized-path
+coverage includes projection-preview failure before commit, stale
+pending-intent rejection after preparation, cursor persistence failures, and
+confirmed unsuccessful vs durable-commit-then-sidecar-failure cases. No partial
+scientific approval; no automatic retry of uncertain commits; live eligibility
+and final write authorization unchanged.
+
+### Windows atomic-replace I/O failure note
+
+Windows `PermissionError: [WinError 5] Access is denied` has been observed on
+`draft._atomic_write_json` → `os.replace(tmp, path)` for durable JSON files
+(journal cursor and/or `bulk_review_decisions.json` sidecar). Pre-1E fault
+injection already covers simulated cursor replace contention. Observed during
+1E verification:
+
+- Prior 1E submission: combined suite flake on cursor replace in a 1D residual
+  test; isolated retry passed.
+- Final verification first combined 1A–1E run: **170 passed**.
+- Final verification combined rerun: **169 passed**, one Windows
+  `PermissionError` on sidecar replace in
+  `test_no_intervening_edit_keeps_carried_removal_restorable` (1D residual; not
+  1E-specific batch logic). Isolated retry of the failed test passed.
+- Do **not** describe the combined rerun as an unconditional clean pass.
+
+Document the observation without asserting an unproven root cause. Do not
+introduce automatic retries, I/O redesign, or additional optimization during
+integration. Treat as candidate NTFS/antivirus flake on atomic replace unless a
+run shows scientific inconsistency, cursor/memory divergence, or
+pending/science corruption.
+
+### Remaining performance limitations
+
+- Dense-state application and `extract_behavior_bouts` on very large dense
+  timelines remain the residual bottleneck even after batching (one full
+  collapse per preview + one per commit rebuild).
+- Hundreds of corrections are practical on local NTFS synthetic packages after
+  batching; NAS / shared-filesystem latency is unmeasured.
+- Duplicate work remains across planning retained-target preview, dry-run
+  projection preview, and commit rebuild (intentional for fail-closed
+  preconditions; not collapsed into a durable projection cache).
+- Inventory sizes of ~500–5,000 tasks are fixture-feasible; full sequential
+  timing at thousands of regenerations is intentionally avoided as a hard gate.
+
+### Future controller integration obligations (unchanged)
+
+- Complete label inventory remains independent of display filtering.
+- Sidecar staging is distinct from applied science.
+- Controller must call `reconcile_bulk_decisions_after_cursor_move` after
+  relevant cursor moves (undo/redo, draft/session restore) before presenting
+  editable Bulk Review state.
+- Historical applied approval ≠ current scientific validity.
+- Conflict reports must identify affected tasks and usable Detailed Review
+  intervals.
+- Pending marks are excluded from publication unless applied.
+- Expensive approval operations must not be confused with lightweight marking.
+
+Do **not** implement the Bulk Review controller/GUI, gallery virtualization,
+playback, focal highlighting, or cropping in Increment 1E.
 
 ---
 
-## 12. Validation notes
+## 13. Validation notes
 
-- Focused synthetic fixtures for 1A–1D acceptance.
-- Phase 1 eligibility-bypassed E-session is **not** valid scientific acceptance evidence.
-- Do not claim genuine eligible end-to-end lab validation at this increment.
-- Do not claim measured NAS performance at this increment.
-- Sprint 1 is **not** complete after 1D alone (1E remains).
+### Final Increment 1E / Sprint 1 Core verification evidence
+
+Retain the actual final verification results (do **not** double-count subset
+suites):
+
+- 25 Increment 1E focused tests passed.
+- Combined 1A–1E first run: **170 passed**.
+- Combined rerun: **169 passed**, one Windows `PermissionError` (see §12 Windows
+  I/O note); isolated retry of the failed test passed.
+- 39 editing/journal/ethogram regressions passed.
+- 26 publication/QC/source/responsiveness regressions passed.
+- Clean Ruff results.
+- Clean targeted Mypy results.
+- Exact reviewed bout identity equivalence (same-event-sequence proof).
+- Complete headless Core acceptance scenario passed.
+- Optimized-path safety and durability regressions passed.
+
+Sprint 1 Core closure is **headless** acceptance only. Phase 1
+eligibility-bypassed E-session evidence is **not** valid scientific laboratory
+acceptance. Do not claim genuine eligible end-to-end lab validation or measured
+NAS performance at this closure.
 
 ### Existing validation limitations
 
 - No eligible end-to-end laboratory validation for bulk review.
 - No measured NAS / shared-filesystem performance.
-- No Bulk GUI, crop, playback.
-- No Increment 1E batch-regeneration optimization.
+- No Bulk GUI, crop, playback, focal overlays, or controller wiring.
+- Synthetic fixture sizes remain much smaller than full laboratory sessions.
 - Callers must discard/reopen `BulkDecisionStore` after WriterLock release/reacquire; stale instances remain bound to the prior authorizing `holder_id`.
+- Future Bulk Review controller must invoke
+  `reconcile_bulk_decisions_after_cursor_move` after relevant cursor moves
+  before presenting editable Bulk Review state.
+
+### Sprint 1 Core completion record
+
+Completed Bulk Review Core provides:
+
+- Complete immutable reviewable task inventory
+- Stable task identities
+- Durable sparse pending decisions
+- Atomic whole-label approval
+- Scientific removal without alternative behavior assignment
+- Explicit retained acceptance
+- Journal-authoritative applied approval
+- Safe reopen and compensating reapproval
+- Journal-derived restoration ownership
+- Whole-label conflict blocking
+- Durable Undo/Redo
+- Restart and branch-truncation reconciliation
+- Scoped equivalent batch regeneration
+- Existing publication compatibility
+
+**Not complete:** entire Bulk Review MVP; Animated Label Gallery (Sprint 2);
+Interactive Bulk Review UI (Sprint 3); Focal Identity/Crop (Sprint 4);
+laboratory MVP acceptance (Sprint 5); Product Quality Sprint 4.
 
 ---
 
-## 13. Contract references
+## 14. Contract references
 
-- S10-B: [`implementation_contract.md`](implementation_contract.md) (reviewed residual extension; bulk marker op; restoration precondition)
+- S10-B: [`implementation_contract.md`](implementation_contract.md) (reviewed residual extension; bulk marker op; restoration precondition; 1E regeneration strategy)
 - S8 P4 / finalize: automated `unresolved_invalid_evidence` only
 - U15/R8: ordinary Reject status-only
 - R9: do not silently transfer acceptance after geometry/identity change

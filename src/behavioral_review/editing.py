@@ -12,6 +12,8 @@ from uuid import uuid4
 import pandas as pd  # type: ignore[import-untyped]
 
 from behavioral_review.apply import (
+    DEFAULT_REGENERATION_STRATEGY,
+    RegenerationStrategy,
     compare_labels,
     replay_active_correction_chain,
 )
@@ -72,6 +74,11 @@ class EditingSession:
         default_factory=dict, repr=False
     )
     _editing_enabled: bool = False
+    # Increment 1E: default uses scoped bulk batch regeneration; tests may force
+    # the sequential scientific reference via set_projection_regeneration_strategy.
+    projection_regeneration_strategy: RegenerationStrategy = (
+        DEFAULT_REGENERATION_STRATEGY
+    )
 
     @property
     def mode(self) -> str:
@@ -779,6 +786,13 @@ class EditingSession:
             self.inspection.source
         )
 
+    def set_projection_regeneration_strategy(
+        self, strategy: RegenerationStrategy
+    ) -> None:
+        """Select sequential reference or scoped bulk batch regeneration (1E)."""
+
+        self.projection_regeneration_strategy = strategy
+
     def _rebuild_working_projection(self) -> None:
         if self.baseline_states is None:
             self._load_baseline_states()
@@ -791,7 +805,13 @@ class EditingSession:
 
         # Incremental replay: regenerate reviewed bouts after framewise events
         # (and before trim/split/merge) so compile ops can resolve targets.
-        # Shared helper skips scientifically redundant regenerations.
+        # Increment 1E may batch consecutive bulk removal/restoration writes.
+        regeneration_count = 0
+
+        def _count_regen() -> None:
+            nonlocal regeneration_count
+            regeneration_count += 1
+
         working, reviewed, changed, n_applied = replay_active_correction_chain(
             self.baseline_states,
             active,
@@ -802,12 +822,16 @@ class EditingSession:
             source_s6_run_id=source.source_s6_run_id,
             automated_bouts=source.behavior_bouts,
             sync_index=source.sync_index,
+            regeneration_strategy=self.projection_regeneration_strategy,
+            on_regeneration=_count_regen,
         )
 
         self.working_states = working
         self.apply_meta = {
             "changed_intervals": changed,
             "n_events_applied": n_applied,
+            "regeneration_count_measured": int(regeneration_count),
+            "regeneration_strategy": self.projection_regeneration_strategy,
         }
         self.reviewed_bouts = reviewed
         self.overlay = replay_review_overlay(
