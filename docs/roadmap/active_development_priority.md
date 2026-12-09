@@ -1,8 +1,8 @@
 # Active Development Priority
 
 **Date:** 2026-12-09  
-**Integration baseline:** `fee9d9f224631fc7e621e4f4d43ac5628abd2f95`  
-  (S10 Bulk Review Increment 1C start; PQ Sprints 4–5 remain deferred)
+**Integration baseline:** `eff415ee916fba967606f4a35858ce451904f137`  
+  (S10 Bulk Review Increment 1D start; PQ Sprints 4–5 remain deferred)
 
 ---
 
@@ -17,7 +17,8 @@
 | Bulk Review Increment 1A | Architecturally accepted (scientific contract + stable inventory) |
 | Bulk Review Increment 1B | Architecturally accepted (pending decisions + WriterLock ownership) |
 | Bulk Review Increment 1C | Architecturally accepted (first-time Approve Label; D1–D4; Undo/Redo durable-cursor closure) |
-| Bulk Review Increments 1D–1E | Remaining Sprint 1 scope (not started; not authorized here) |
+| Bulk Review Increment 1D | **Architecturally accepted** (reopen/reapprove; Defect A/B + preservation/ownership closed; do not begin 1E from this note alone) |
+| Bulk Review Increment 1E | Remaining Sprint 1 scope (batch regeneration; **not started** — requires separate authorization) |
 
 ---
 

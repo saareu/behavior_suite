@@ -1,12 +1,15 @@
 # Subsystem 10 — Bulk Behavioral Review MVP
 
-**Status:** Increment 1A **architecturally accepted**. Increment 1B **architecturally accepted**. Increment 1C **architecturally accepted** (first-time Approve Label; D1–D4 corrections; Undo/Redo durable-cursor closure). Sprint 1 remains incomplete (1D–1E remain).  
-**Date:** 2026-12-09  
-**Baseline (1C start):** `fee9d9f224631fc7e621e4f4d43ac5628abd2f95`  
-**Scope (1C):** Qt-independent first-time Approve Label; conflict scan; scientific removals + retained acceptances + authoritative `bulk_label_approval_marker`; one undo-group commit; post-commit sidecar reconciliation; unfiltered live eligibility; final write authorization; durable-cursor commit boundary (append/undo/redo); semantic approval-group authority.  
-**Non-scope (1C):** Scientific reopen/reapprove; compensating restoration; selective undo of older approvals; full conflict-resolution workflow; global replay rewrite; batch-regeneration optimization (1E); Bulk GUI; gallery crop/overlays/playback; Product Quality Sprint 4; S8/S9 mutation; publication rule changes.
+**Status:** Increment 1A **architecturally accepted**. Increment 1B **architecturally accepted**. Increment 1C **architecturally accepted**. Increment 1D **architecturally accepted** (Reopen / Reapprove / conflicts / recovery; Defect A/B + preservation-vs-mutation ownership corrections included). Sprint 1 remains incomplete (1E remains). Do **not** begin Increment 1E from this closure alone.
 
-Binding decisions: Phase 2 Architecture Report + Final Architecture Addendum (accepted), including scientific residual `undefined` + `undefined_reason="manually_removed"`. Increments 1A/1B/1C implementations of the inventory, pending-decision, and first-time approval contracts are accepted.
+**Architectural acceptance (Increment 1D):** accepted against start baseline `eff415ee916fba967606f4a35858ce451904f137`. Defect A (unchanged reapproval staging finalization), Defect B (marker-v2 latest applicable predecessor authority), and the preservation-versus-mutation ownership policy are closed. Commit/push authorized for Increment 1D only.
+
+**Date:** 2026-12-09  
+**Baseline (1D start):** `eff415ee916fba967606f4a35858ce451904f137`  
+**Scope (1D):** Qt-independent Reopen Label; Reapprove Label with compensating restoration/removal; journal-derived ownership; structured conflict/validity contract; reapproval marker v2; undo/redo + branch-truncation reconciliation; post-commit sidecar recovery.  
+**Non-scope (1D):** Batch regeneration (1E); Force Override; selective global undo of arbitrary older groups; Bulk GUI; gallery crop/overlays/playback; global replay redesign; Product Quality Sprint 4; S8/S9 mutation; publication rule changes.
+
+Binding decisions: Phase 2 Architecture Report + Final Architecture Addendum (accepted), including scientific residual `undefined` + `undefined_reason="manually_removed"`. Increments 1A–1D are accepted; 1D reuses 1A–1C inventory, staging, first-approval, D1–D4, and durable-cursor contracts.
 
 Frozen deferred MVP items remain: **U2** reciprocal tools; **U3** `uncertain`; **U6** reviewed CSV/media exports; **U12** stale-parent publish prohibited; **U15** ordinary Reject status-only.
 
@@ -24,7 +27,8 @@ Bulk false-positive review lets a researcher mark exclusive automated detections
 | Distinction from ordinary gallery Accept/Reject | Reinterpreting historical Reject as label clear |
 | Immutable S8/S9 automated science | Rerunning or modifying S8 arbitration |
 | Pending reject/restore staging in draft sidecar (1B) | Treating pending marks as scientific acceptance |
-| First-time whole-label Approve Label (1C) | Reopen / reapprove / compensating restore (1D) |
+| First-time whole-label Approve Label (1C) | Force Override / selective global undo |
+| Reopen / reapprove / compensating restore (1D) | Batch regeneration equivalence (1E) |
 
 `undefined` exclusive bouts are **not** bulk-reviewable positives (they are residuals, including post-removal).
 
@@ -85,7 +89,7 @@ Bulk workspace:
 4. Mark pending reject/restore per task in a draft sidecar (**not** scientific mutation) — **Increment 1B**.
 5. **Approve Label…** confirms whole-label scope (both focals, all tasks of that label). Conflicts block the entire approval; no partial apply — **Increment 1C**.
 6. On success: one undo-group journal commit writes removals + retained acceptances + approval marker; then sidecar approval cache updates.
-7. **Reopen Label** / reapprove with compensating events — **Increment 1D** (not implemented).
+7. **Reopen Label** / **Reapprove Label** with compensating restoration/removal events — **Increment 1D**.
 8. Publish remains journal-committed science only; pending sidecar marks are not published science.
 
 ---
@@ -97,10 +101,10 @@ Bulk workspace:
 | **1A** | Scientific contract docs; reason-aware reviewed handling; stable task inventory + tests | **Architecturally accepted** |
 | **1B** | Pending decision sidecar; reopen staging; journal-derived approval detection / reconcile helpers; live write-time WriterLock ownership | **Architecturally accepted** |
 | **1C** | First-time Approve Label; conflict scan; scientific removals + retained acceptances + marker; one-group commit; D1–D4 + Undo/Redo durable-cursor closure | **Architecturally accepted** |
-| **1D** | Scientific reopen/reapprove; compensating restoration; ownership conflict resolution workflow | Planned (not started) |
-| **1E** | Scoped batch regeneration + paired sequential equivalence; headless fault integration polish | Planned (not started) |
+| **1D** | Scientific reopen/reapprove; compensating restoration; journal ownership; conflict policy; undo/redo/restart reconciliation | **Architecturally accepted** |
+| **1E** | Scoped batch regeneration + paired sequential equivalence; headless fault integration polish | Planned (not started; blocked until separately authorized) |
 
-Sprint 1 is **not** complete until Increments 1D–1E are authorized and accepted.
+Sprint 1 is **not** complete until Increment 1E is authorized and accepted.
 
 GUI gallery/crop/playback belong to later product sprints after Sprint 1 science core.
 
@@ -120,6 +124,7 @@ Package: `src/behavioral_review/` (Qt-free).
 | `bulk_tasks.py` | Immutable automated exclusive task inventory (1A) |
 | `bulk_decisions.py` | Sparse pending decision store + sidecar persistence + approval-boundary helpers + journal epoch extraction (1B/1C) |
 | `bulk_apply.py` | First-time whole-label Approve Label API (1C) |
+| `bulk_reopen.py` | Reopen / reapprove / validity / ownership / reconciliation (1D) |
 
 ### Primary entry points
 
@@ -132,15 +137,21 @@ BulkTaskInventory.by_label(label) / .by_focal(focal_id) / .apply_query(query)
 BulkDecisionStore.open_for_draft(draft, inventory, *, writable=None) -> BulkDecisionStore
 store.mark_rejected(task_id) / store.restore(task_id) / store.is_marked(task_id)
 store.marked_tasks(label) / store.retained_candidates(label) / store.counts(label|None)
-store.begin_reopened_staging(label, relative_to_epoch=...)
+store.begin_reopened_staging(label, relative_to_epoch=..., seed_rejected_from_epoch=...)
+store.finalize_after_committed_approval(behavior_name=..., committed_epoch=...)
 derive_scientific_approval(...) / build_label_approval_views(...)
 extract_structural_approval_epochs(events, *, require_complete_group=True)
 extract_authoritative_approval_epochs(events, *, inventory=..., draft_pins=..., cursor_event_seq=...)
 assert_approval_group_semantics(epoch, by_seq, *, inventory=..., draft_pins=..., cursor_event_seq=...)
 build_proposed_approval_marker_payload(...)
+build_reapproval_marker_payload(...)
 
 approve_bulk_label(session, store, inventory, *, behavior_name) -> BulkLabelApprovalResult
-EditingSession.approve_bulk_label(store, inventory, *, behavior_name)
+reopen_bulk_label(session, store, inventory, *, behavior_name) -> BulkLabelReopenResult
+reapprove_bulk_label(session, store, inventory, *, behavior_name) -> BulkLabelApprovalResult
+inspect_bulk_label_review_state(session, store, inventory, *, behavior_name) -> BulkLabelReviewState
+reconcile_bulk_decisions_after_cursor_move(session, store, inventory) -> dict
+EditingSession.approve_bulk_label / reopen_bulk_label / reapprove_bulk_label
 active_scientific_approval_for_label(session, *, behavior_name, inventory=None)
 ```
 
@@ -346,11 +357,11 @@ Nominal behavior:
 - Supported full draft reopen is `EditingSession.open_draft(review_run_dir)` (not `EventJournal.open` alone). Verification exercised successful full reopen after approval on local Windows NTFS `tmp_path`.
 - Selective undo of older approvals over later detailed corrections is out of scope.
 
-**Remaining limitations (1C):** no scientific reopen/reapprove; no selective undo of older approvals; no generalized multi-file transaction beyond atomic cursor replace; sidecar approval-cache reconciliation on ordinary undo/redo remains reconstructible-cache only (journal cursor is scientific authority).
+**Remaining limitations carried into 1D:** no selective undo of arbitrary older approvals over later unrelated work except via whole-group undo of the latest reapproval/approval group; no generalized multi-file transaction beyond atomic cursor replace; Force Override is intentionally absent.
 
 ### Historical approval vs later detailed edits
 
-An active journal approval marker means a complete committed approval group remains active under the cursor. It does **not** prove that every currently reviewed bout still matches the original approval intent after later detailed edits. Ordinary detailed `set_exclusive_label` / status voiding (including R9 status Reject) continue to append after the approval group; the prior epoch can remain active until Increment 1D reopen/reapprove and conflict handling redefine ownership. Do not treat marker presence as geometric or status immutability of the working projection.
+An active journal approval marker means a complete committed approval group remains active under the cursor. It does **not** prove that every currently reviewed bout still matches the original approval intent after later detailed edits. Ordinary detailed `set_exclusive_label` / status voiding (including R9 status Reject) continue to append after the approval group. Increment 1D separates historically applied evidence from current projection validity and from editable reopened staging.
 
 ### Publication compatibility
 
@@ -366,40 +377,191 @@ Representative local Windows NTFS `tmp_path` timings are collected in `BulkLabel
 
 ---
 
-## 11. Architectural constraints for Increments 1D–1E
+## 11. Increment 1D — Reopen, Reapprove, Conflicts, Recovery
 
-### Pending decisions and reopening (1D)
+### Explicit state separation
 
-A journal-derived applied approval and an editable reopened review are different concepts. Reopened pending marks may coexist with an still-active prior journal epoch and must not be discarded by reconciliation.
+| Concept | Authority | Type |
+| --- | --- | --- |
+| A. Historically applied approval evidence | Active committed journal epochs | `AuthoritativeApprovalEpoch` via `applied_approval` |
+| B. Current scientific validity of that approval | Projection + later active journal events | `BulkApprovalValidityResult` |
+| C. Editable pending reopened decisions | Sidecar staging relative to one epoch | `BulkPendingReopenState` |
 
-### Restoration ownership (1D)
+`BulkLabelReviewState` exposes A/B/C together without collapsing them into ambiguous booleans. Sidecar state alone never establishes scientific approval (`scientific_approval_from_sidecar_alone` remains false). Reopening does **not** undo committed science.
 
-A matching current residual value is insufficient evidence of bulk-edit ownership. Restoration must account for later active overlapping exclusive writes, including same-value writes. Do not confuse independent Contact/SBS channel edits with exclusive-cell ownership unless an existing cross-channel contract establishes a genuine dependency.
+### Public reopen API
 
-### Conflict resolution (1D)
+`reopen_bulk_label(session, store, inventory, *, behavior_name) -> BulkLabelReopenResult`
 
-Any unresolved scientific conflict continues to block whole-label approval. Later implementation must provide an explicit achievable resolution path rather than permanent blocking or silent overwrite.
+- Resolves the latest active authoritative applied epoch for the label.
+- Initializes editable staging via `begin_reopened_staging` relative to that epoch.
+- Reconstructs prior rejection intent from journal epoch evidence when pending marks are empty.
+- Preserves existing pending marks; repeated reopen for the same epoch is idempotent (`already_reopened=True`) and does not discard edits.
+- Persists under live WriterLock authorization.
+- Does **not** append scientific events, advance the journal cursor, rebuild projection, or change labels/statuses/predictions.
+- Missing / incompatible / retargeted epoch intent fails closed.
 
-### Batch replay (1E)
+### Public reapprove API
 
-Any scoped batch-regeneration optimization requires paired equivalence tests against the existing sequential reference semantics. Do not globally rewrite historical replay.
+`reapprove_bulk_label(session, store, inventory, *, behavior_name) -> BulkLabelApprovalResult`
+
+Requires reopened staging relative to the active applied epoch. Operates on the complete selected-label inventory across both focals.
+
+Derived groups:
+
+| Group | Action |
+| --- | --- |
+| Previously rejected → newly retained | Restore (compensating exclusive write) |
+| Previously retained → newly rejected | Remove (`manually_removed` residual) |
+| Previously rejected → still rejected | Validate existing removal + carried-forward evidence |
+| Previously retained → still retained | Validate classification / acceptance; emit acceptance only if needed |
+
+Unchanged valid reapproval is a **no-op** (`operation_kind="unchanged_noop"`; no new journal group). It still:
+
+- Re-validates live source eligibility/pins, WriterLock + original holder, applicable authoritative base epoch, current journal cursor/redo, pending intent snapshot, and complete current scientific validity.
+- Finalizes reopened staging via `BulkDecisionStore.finalize_after_committed_approval` against the **existing** authoritative epoch.
+- Reconciles the sidecar approval cache against that epoch.
+- Reports `scientifically_committed=False`, `sidecar_reconciled=True`, retains the existing applied epoch id, and clears pending-reopened presentation.
+- Does **not** append scientific events, append an approval marker, advance the journal cursor, alter redo history, or rebuild projection merely to close staging.
+- Does **not** introduce an approval marker solely to close unchanged staging.
+
+If sidecar finalization fails: previously committed science is preserved; editable reopened staging is preserved or recovered in memory; the outcome is reported as a staging-finalization failure (not clean success, not a new scientific commit); safe retry is allowed once the outcome is established.
+
+Compensating reapproval commits as **one undo group** via `commit_prepared_event_group`.
+
+### Scientific restoration contract
+
+Restoration event: `set_exclusive_label` → original automated label with payload:
+
+- `bulk_restoration=true`, `bulk_task_id`
+- `expected_label=undefined`, `expected_undefined_reason=manually_removed`
+- `original_automated_label`, `prior_approval_epoch_id`, `prior_removal_event_seq`
+- `label_reconstruction=manual_review`
+- `restoration_representation` (`exclusive_pred_policy=sync_to_restored_label`, hierarchy residual preserve, manual-review provenance retained)
+
+Restored classification remains a manually reviewed scientific outcome. Do **not** copy the entire original S8 row. Exclusive `pred_*` are synced to the restored label; `hierarchy_residual_kind` is unchanged; `undefined_reason` is cleared.
+
+Removal semantics remain the accepted 1C contract (`undefined` + `manually_removed` + clear preds + preserve hierarchy residual).
+
+### Journal-derived ownership (preservation vs mutation)
+
+Distinguish **preserving** an already-valid scientific state from **mutating** that state:
+
+| Intent | Ownership requirement |
+| --- | --- |
+| Unchanged rejected, and the exact directional interval already fully satisfies approved removal science | Preservation allowed **without** exclusive bulk-write ownership. Record `satisfied_removal_intent_preserved` (or `carried_forward_bulk_removal` when ownership remains). Do not emit a redundant removal. Do not manufacture/transfer bulk restoration ownership. Preserve the actual latest Detailed Review ownership for mutation purposes. |
+| Restore / overwrite cells (including same-value later exclusive writes) | Require legitimate journal-derived bulk-removal ownership. Later overlapping exclusive corrections block unsafe restoration. A newer approval marker never resets last relevant scientific-write ownership. Carried-forward validation must not grant ownership that was lost. |
+
+Full satisfaction of removal intent requires unambiguous evidence for:
+
+- `behavior_label=undefined`
+- `undefined_reason=manually_removed`
+- required manual-review provenance (`label_reconstruction=manual_review`)
+- exclusive `pred_*` cleared consistently with removal
+- exact intended directional interval
+- no incompatible scientific/geometry ambiguity
+
+Matching label text alone is insufficient. Independent Contact/SBS edits are not exclusive ownership changes. Fail closed when mutation ownership cannot be established. No per-sample ownership columns, second history store, Force Override, or ownership re-bind.
+
+### Conflict policy
+
+Any unresolved scientific conflict blocks the **complete** reapproval. Pending marks remain intact. No Force Override. No silent overwrite. No automatic global undo of unrelated work.
+
+Conflict classes / resolution paths:
+
+| Class | Practical path |
+| --- | --- |
+| `resolvable_by_pending_intent` | Only when an actual pending-intent change can produce a scientifically valid complete approval (e.g. leave an ownership-superseded residual rejected instead of restoring) |
+| `resolvable_by_detailed_or_undo` | Only when a supported Detailed Review correction and/or whole-group Undo can genuinely resolve the conflict |
+| `not_safely_resolvable` | No supported safe resolution exists; report and stop |
+
+Do **not** suggest a Detailed Review correction that would merely create another incompatible ownership event. Do not require ownership merely to preserve an already-valid unchanged rejection without mutation.
+
+### Approval epoch / marker semantics
+
+- First approval remains `behavioral_review_bulk_label_approval_marker_v1` (`approval_kind=first`).
+- Reapproval uses `behavioral_review_bulk_label_approval_marker_v2` with:
+  - `prior_epoch_id`
+  - complete final `rejected_task_ids` / `retained_task_ids`
+  - `newly_removed_task_ids`, `restored_task_ids`
+  - `unchanged_rejected_task_ids`, `unchanged_retained_task_ids`
+  - `newly_accepted_task_ids`
+  - `carried_forward_evidence` (including preserved-residual evidence that does not claim false current bulk removal / false retained restoration ownership)
+  - residual + restoration representations
+  - draft/source pins, undo group, active event range
+- **Validated latest-predecessor authority:** an existing/non-empty `prior_epoch_id` is insufficient. Chronological validation maintains the latest validated applicable epoch by label. Each v2 reapproval predecessor must:
+  - exist in the applicable active journal prefix;
+  - have already passed structural + contextual semantic authority validation;
+  - match the same review run, pinned source, and behavior label;
+  - precede the current reapproval group;
+  - be the latest applicable authoritative epoch for that label at that historical journal position;
+  - supply the exact prior complete intent used to derive transition sets (`newly_removed`, `restored`, carried rejected/retained).
+- Do not use structurally parsed but semantically invalid epochs as predecessors. Later valid-looking markers cannot repair an invalid predecessor chain. Do not validate historical epochs against future journal events.
+- A valid historical epoch does not lose historical applied authority merely because later legitimate Detailed Review changes affect **current** validity.
+- Marker-only or count-matched unrelated events do not establish authority.
+- Highest active `marker_event_seq` wins per label for current applied selection.
+
+### Retained acceptance / R9
+
+Retained targets resolve against the post-compensation projection. Restored tasks always receive explicit accepted status against the regenerated reviewed bout. Previously accepted tasks may retain a still-valid acceptance. If regeneration voids a required acceptance under R9, a new acceptance event is emitted. Ambiguous / unrelated regenerated bouts fail closed.
+
+### Atomic commit and final authorization
+
+Reuses the 1C prepared-group path for compensating reapproval. Before durable append: live WriterLock, authorizing + on-disk holder, draft/source pins, live parent eligibility, expected cursor/redo high-water, applicable base epoch, and pending-intent snapshot. Changed pending intent after preparation rejects the obsolete operation. Confirmed durable commit / confirmed failure / uncertain outcome remain distinguished; uncertain commits are not auto-retried. Sidecar finalize/reconcile for scientific reapproval runs only after durable scientific commit. Unchanged no-op finalization reuses the same sidecar atomic persistence / rollback / live-holder authorization without a journal commit.
+
+### Explicit reconciliation obligations
+
+`reconcile_bulk_decisions_after_cursor_move` remains the accepted explicit reconciliation API. Scientific operations (undo/redo/reapprove) are independently validated; GUI/controller automatic reconciliation is **not** implemented in 1D. **Future Bulk Review controller obligation:** after any relevant journal cursor move (undo, redo, draft reopen, or equivalent session restore) that may leave pending staging stale relative to journal authority, the controller **must** invoke `reconcile_bulk_decisions_after_cursor_move` before presenting editable Bulk Review state or accepting further pending/reapproval operations.
+
+### Undo / redo / branch truncation / restart
+
+| Scenario | Behavior |
+| --- | --- |
+| Undo first approval | Removes active epoch; restores pre-approval science; reconstruct pending from undone epoch when available |
+| Redo first approval | Restores applied approval without duplicating events |
+| Undo reapproval | Restores previous applied epoch + science; unrelated later approvals/corrections outside the undone group remain |
+| Redo reapproval | Restores reapproval epoch + science |
+| Pending reopened | Survives restart against the same base epoch; prior applied approval does not overwrite newer pending marks |
+| Missing/superseded base epoch | Preserve pending; surface conflict; no silent retarget |
+| Branch truncation | After undo + new commit, discarded redo epochs are not authoritative; do not invent pending for unavailable epoch intent |
+
+`reconcile_bulk_decisions_after_cursor_move` implements deterministic precedence: preserve valid newer pending edits; preserve-but-flag staging tied to a missing base; reconstruct undone intent only when safe; never invent or silently discard valid pending.
+
+### Failure recovery
+
+Journal remains authoritative for applied science. Pending decisions remain authoritative only for editable staging. Sidecar failure after committed reapproval reports `scientifically_committed=True` with sidecar error; reopen recovers from journal. Interrupted append / failed cursor replace reuse accepted journal fault recovery. Do not duplicate committed groups or roll back unrelated events.
+
+### Known limitations (1D)
+
+- No Force Override / ownership re-bind / per-sample ownership columns.
+- No selective global undo of arbitrary older groups while preserving later unrelated science beyond whole-group undo of the latest approval/reapproval.
+- Sequential regeneration reference path only (batch optimization is 1E).
+- Synthetic eligibility patches remain test-only and are not laboratory acceptance evidence.
+- Callers must discard/reopen `BulkDecisionStore` after WriterLock release/reacquire.
+- Restoration fixture evidence uses the established 1C synthetic package: `hierarchy_residual_kind="engaged_valid"` on engaged cells (non-empty where the scientific contract already provides it). Approach cells remain empty residual-kind; no new residual-kind meanings were invented.
+- Automatic GUI/controller reconciliation after cursor moves is deferred; explicit API only.
+
+### Explicit Increment 1E boundaries
+
+- Scoped batch regeneration + paired sequential equivalence tests.
+- Performance optimization beyond measured reference timings.
+- Broader fault-integration polish reserved for 1E where not already covered by 1C/1D recovery.
 
 ---
 
 ## 12. Validation notes
 
-- Focused synthetic fixtures for 1A–1C acceptance.
+- Focused synthetic fixtures for 1A–1D acceptance.
 - Phase 1 eligibility-bypassed E-session is **not** valid scientific acceptance evidence.
 - Do not claim genuine eligible end-to-end lab validation at this increment.
 - Do not claim measured NAS performance at this increment.
-- Sprint 1 is **not** complete after 1C alone.
+- Sprint 1 is **not** complete after 1D alone (1E remains).
 
 ### Existing validation limitations
 
 - No eligible end-to-end laboratory validation for bulk review.
 - No measured NAS / shared-filesystem performance.
 - No Bulk GUI, crop, playback.
-- No Increment 1D reopen/reapprove / compensating restoration.
 - No Increment 1E batch-regeneration optimization.
 - Callers must discard/reopen `BulkDecisionStore` after WriterLock release/reacquire; stale instances remain bound to the prior authorizing `holder_id`.
 
@@ -407,6 +569,7 @@ Any scoped batch-regeneration optimization requires paired equivalence tests aga
 
 ## 13. Contract references
 
-- S10-B: [`implementation_contract.md`](implementation_contract.md) (reviewed residual extension; bulk marker op)
+- S10-B: [`implementation_contract.md`](implementation_contract.md) (reviewed residual extension; bulk marker op; restoration precondition)
 - S8 P4 / finalize: automated `unresolved_invalid_evidence` only
 - U15/R8: ordinary Reject status-only
+- R9: do not silently transfer acceptance after geometry/identity change

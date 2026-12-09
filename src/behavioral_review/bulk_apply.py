@@ -79,7 +79,7 @@ class BulkApprovalConflict:
 
 @dataclass(frozen=True, slots=True)
 class BulkLabelApprovalResult:
-    """Structured outcome for one whole-label Approve attempt."""
+    """Structured outcome for one whole-label Approve / Reapprove attempt."""
 
     ok: bool
     behavior_name: str
@@ -99,6 +99,10 @@ class BulkLabelApprovalResult:
     timing_ms: Mapping[str, float]
     regeneration_count_estimate: int
     committed_event_ops: tuple[str, ...] = ()
+    operation_kind: str = "first_approval"
+    prior_epoch_id: str | None = None
+    restored_task_ids: tuple[str, ...] = ()
+    newly_removed_task_ids: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -120,6 +124,10 @@ class BulkLabelApprovalResult:
             "timing_ms": dict(self.timing_ms),
             "regeneration_count_estimate": int(self.regeneration_count_estimate),
             "committed_event_ops": list(self.committed_event_ops),
+            "operation_kind": self.operation_kind,
+            "prior_epoch_id": self.prior_epoch_id,
+            "restored_task_ids": list(self.restored_task_ids),
+            "newly_removed_task_ids": list(self.newly_removed_task_ids),
         }
 
 

@@ -13,7 +13,11 @@ from behavioral_review.contracts import (
     BOUT_ID_KIND_PACKAGE,
     BOUT_ID_KIND_REVIEWED,
     BOUT_ID_KIND_SOURCE_S8,
+    BULK_APPROVAL_KIND_FIRST,
+    BULK_APPROVAL_KIND_REAPPROVAL,
+    BULK_APPROVAL_KINDS,
     BULK_APPROVAL_MARKER_SCHEMA_VERSION,
+    BULK_APPROVAL_MARKER_SCHEMA_VERSIONS,
     CHANNEL_CONTACT,
     CHANNEL_EXCLUSIVE,
     CHANNEL_SIDE_BY_SIDE,
@@ -237,10 +241,10 @@ def _validate_bulk_approval_marker_payload(event: CorrectionEvent) -> None:
     if not payload:
         raise EditingError("bulk_label_approval_marker requires payload_json.")
     schema = payload.get("schema_version")
-    if schema != BULK_APPROVAL_MARKER_SCHEMA_VERSION:
+    if schema not in BULK_APPROVAL_MARKER_SCHEMA_VERSIONS:
         raise EditingError(
             f"Unsupported bulk approval marker schema_version={schema!r}; "
-            f"expected {BULK_APPROVAL_MARKER_SCHEMA_VERSION!r}."
+            f"expected one of {sorted(BULK_APPROVAL_MARKER_SCHEMA_VERSIONS)!r}."
         )
     required = (
         "epoch_id",
@@ -313,6 +317,65 @@ def _validate_bulk_approval_marker_payload(event: CorrectionEvent) -> None:
         raise EditingError(
             "bulk_label_approval_marker undo_group_id must match the event group."
         )
+    approval_kind = str(payload.get("approval_kind") or BULK_APPROVAL_KIND_FIRST)
+    if approval_kind not in BULK_APPROVAL_KINDS:
+        raise EditingError(
+            f"bulk_label_approval_marker unsupported approval_kind={approval_kind!r}."
+        )
+    if schema == BULK_APPROVAL_MARKER_SCHEMA_VERSION:
+        if approval_kind != BULK_APPROVAL_KIND_FIRST:
+            raise EditingError(
+                "v1 bulk approval markers must use approval_kind='first'."
+            )
+        return
+    # v2 reapproval / extended first-approval transition contract.
+    if approval_kind == BULK_APPROVAL_KIND_REAPPROVAL:
+        prior = str(payload.get("prior_epoch_id") or "").strip()
+        if not prior:
+            raise EditingError(
+                "reapproval marker requires prior_epoch_id."
+            )
+        for key in (
+            "newly_removed_task_ids",
+            "restored_task_ids",
+            "unchanged_rejected_task_ids",
+            "unchanged_retained_task_ids",
+            "newly_accepted_task_ids",
+        ):
+            value = payload.get(key)
+            if not isinstance(value, list):
+                raise EditingError(
+                    f"bulk_label_approval_marker {key} must be a list."
+                )
+        rejected_set = {str(x) for x in rejected}
+        retained_set = {str(x) for x in retained}
+        newly_removed = {str(x) for x in payload["newly_removed_task_ids"]}
+        restored = {str(x) for x in payload["restored_task_ids"]}
+        unchanged_rejected = {
+            str(x) for x in payload["unchanged_rejected_task_ids"]
+        }
+        unchanged_retained = {
+            str(x) for x in payload["unchanged_retained_task_ids"]
+        }
+        newly_accepted = {str(x) for x in payload["newly_accepted_task_ids"]}
+        if newly_removed | unchanged_rejected != rejected_set:
+            raise EditingError(
+                "reapproval marker rejected partition does not equal "
+                "newly_removed ∪ unchanged_rejected."
+            )
+        if restored | unchanged_retained != retained_set:
+            raise EditingError(
+                "reapproval marker retained partition does not equal "
+                "restored ∪ unchanged_retained."
+            )
+        if newly_accepted - retained_set:
+            raise EditingError(
+                "reapproval marker newly_accepted_task_ids must be ⊆ retained."
+            )
+        if newly_removed & restored:
+            raise EditingError(
+                "reapproval marker has overlap between newly_removed and restored."
+            )
 
 
 def _require_interval(event: CorrectionEvent, *, n_dense: int) -> None:

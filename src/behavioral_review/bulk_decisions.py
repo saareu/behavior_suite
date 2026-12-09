@@ -16,7 +16,12 @@ from typing import Any
 
 from behavioral_review.bulk_tasks import BulkTask, BulkTaskId, BulkTaskInventory
 from behavioral_review.contracts import (
+    BULK_APPROVAL_KIND_FIRST,
+    BULK_APPROVAL_KIND_REAPPROVAL,
+    BULK_APPROVAL_KINDS,
     BULK_APPROVAL_MARKER_SCHEMA_VERSION,
+    BULK_APPROVAL_MARKER_SCHEMA_VERSION_V2,
+    BULK_APPROVAL_MARKER_SCHEMA_VERSIONS,
     BULK_APPROVAL_RESIDUAL_REPRESENTATION,
     BULK_APPROVAL_STATE_APPROVED,
     BULK_APPROVAL_STATE_CACHE_VALUES,
@@ -24,6 +29,7 @@ from behavioral_review.contracts import (
     BULK_APPROVAL_STATE_REOPENED,
     BULK_APPROVAL_STATE_UNREVIEWED,
     BULK_DECISIONS_SCHEMA_VERSION,
+    BULK_RESTORATION_REPRESENTATION,
     BULK_REVIEW_DECISIONS_FILENAME,
     BULK_STAGING_MODE_INITIAL,
     BULK_STAGING_MODE_REOPENED,
@@ -32,7 +38,6 @@ from behavioral_review.contracts import (
     OP_BULK_LABEL_APPROVAL,
     OP_SET_BOUT_REVIEW_STATUS,
     OP_SET_EXCLUSIVE_LABEL,
-    PROPOSED_BULK_APPROVAL_MARKER_SCHEMA_VERSION,
     STATUS_ACCEPTED,
     UNDEFINED_REASON_MANUALLY_REMOVED,
     BulkDecisionError,
@@ -111,6 +116,14 @@ class AuthoritativeApprovalEpoch:
     retained_task_ids: tuple[str, ...]
     parent_package_run_id: str
     review_run_id: str
+    approval_kind: str = BULK_APPROVAL_KIND_FIRST
+    prior_epoch_id: str | None = None
+    newly_removed_task_ids: tuple[str, ...] = ()
+    restored_task_ids: tuple[str, ...] = ()
+    unchanged_rejected_task_ids: tuple[str, ...] = ()
+    unchanged_retained_task_ids: tuple[str, ...] = ()
+    newly_accepted_task_ids: tuple[str, ...] = ()
+    schema_version: str = BULK_APPROVAL_MARKER_SCHEMA_VERSION
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -124,12 +137,20 @@ class AuthoritativeApprovalEpoch:
             "retained_task_ids": list(self.retained_task_ids),
             "parent_package_run_id": self.parent_package_run_id,
             "review_run_id": self.review_run_id,
+            "approval_kind": self.approval_kind,
+            "prior_epoch_id": self.prior_epoch_id,
+            "newly_removed_task_ids": list(self.newly_removed_task_ids),
+            "restored_task_ids": list(self.restored_task_ids),
+            "unchanged_rejected_task_ids": list(self.unchanged_rejected_task_ids),
+            "unchanged_retained_task_ids": list(self.unchanged_retained_task_ids),
+            "newly_accepted_task_ids": list(self.newly_accepted_task_ids),
+            "schema_version": self.schema_version,
         }
 
 
 @dataclass(frozen=True, slots=True)
 class ProposedApprovalMarkerPayload:
-    """Journal marker payload for whole-label bulk approval (Increment 1C)."""
+    """Journal marker payload for whole-label bulk approval (1C/1D)."""
 
     schema_version: str
     marker_kind: str
@@ -148,9 +169,20 @@ class ProposedApprovalMarkerPayload:
     residual_representation: Mapping[str, str] = field(
         default_factory=lambda: dict(BULK_APPROVAL_RESIDUAL_REPRESENTATION)
     )
+    approval_kind: str = BULK_APPROVAL_KIND_FIRST
+    prior_epoch_id: str | None = None
+    newly_removed_task_ids: tuple[str, ...] = ()
+    restored_task_ids: tuple[str, ...] = ()
+    unchanged_rejected_task_ids: tuple[str, ...] = ()
+    unchanged_retained_task_ids: tuple[str, ...] = ()
+    newly_accepted_task_ids: tuple[str, ...] = ()
+    restoration_representation: Mapping[str, str] = field(
+        default_factory=lambda: dict(BULK_RESTORATION_REPRESENTATION)
+    )
+    carried_forward_evidence: tuple[Mapping[str, Any], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "schema_version": self.schema_version,
             "marker_kind": self.marker_kind,
             "op": OP_BULK_LABEL_APPROVAL,
@@ -167,7 +199,30 @@ class ProposedApprovalMarkerPayload:
             "n_rejected": int(self.n_rejected),
             "n_retained": int(self.n_retained),
             "residual_representation": dict(self.residual_representation),
+            "approval_kind": self.approval_kind,
         }
+        if self.schema_version == BULK_APPROVAL_MARKER_SCHEMA_VERSION_V2:
+            payload.update(
+                {
+                    "prior_epoch_id": self.prior_epoch_id,
+                    "newly_removed_task_ids": list(self.newly_removed_task_ids),
+                    "restored_task_ids": list(self.restored_task_ids),
+                    "unchanged_rejected_task_ids": list(
+                        self.unchanged_rejected_task_ids
+                    ),
+                    "unchanged_retained_task_ids": list(
+                        self.unchanged_retained_task_ids
+                    ),
+                    "newly_accepted_task_ids": list(self.newly_accepted_task_ids),
+                    "restoration_representation": dict(
+                        self.restoration_representation
+                    ),
+                    "carried_forward_evidence": [
+                        dict(item) for item in self.carried_forward_evidence
+                    ],
+                }
+            )
+        return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -459,10 +514,13 @@ class BulkDecisionStore:
         behavior_name: str,
         *,
         relative_to_epoch: AuthoritativeApprovalEpoch,
+        seed_rejected_from_epoch: bool = False,
     ) -> None:
         """Sidecar-only reopen staging relative to an explicit prior approval epoch.
 
-        Does not mutate science. Pending marks already present are preserved.
+        Does not mutate science. Pending marks already present are preserved
+        unless ``seed_rejected_from_epoch`` is requested on a fresh reopen that
+        has no existing pending decisions for the label.
         Requires a complete authoritative epoch for the same behavior/draft pins.
         """
 
@@ -470,12 +528,51 @@ class BulkDecisionStore:
         self._validate_epoch_for_store(relative_to_epoch, behavior_name=label)
         previous = self._snapshot_label(label)
         state = self._ensure_label(label)
+        already_reopened_same = (
+            state.staging_mode == BULK_STAGING_MODE_REOPENED
+            and state.relative_to_approval_epoch_id == relative_to_epoch.epoch_id
+        )
         state.staging_mode = BULK_STAGING_MODE_REOPENED
         state.relative_to_approval_epoch_id = relative_to_epoch.epoch_id
         state.approval_state_cache = BULK_APPROVAL_STATE_REOPENED
+        if (
+            seed_rejected_from_epoch
+            and not already_reopened_same
+            and not state.rejected_task_ids
+        ):
+            state.rejected_task_ids = set(relative_to_epoch.rejected_task_ids)
         state.updated_at_utc = utc_now_iso()
         try:
             self._persist_durable_change()
+        except Exception:
+            self._restore_label(label, previous)
+            raise
+
+    def finalize_after_committed_approval(
+        self,
+        *,
+        behavior_name: str,
+        committed_epoch: AuthoritativeApprovalEpoch,
+        persist: bool = True,
+    ) -> None:
+        """Best-effort sidecar finalize after durable scientific approval/reapproval.
+
+        Pending rejected ids are aligned to the committed epoch intent and
+        reopened staging is cleared. Journal authority remains independent.
+        """
+
+        label = str(behavior_name)
+        self._validate_epoch_for_store(committed_epoch, behavior_name=label)
+        previous = self._snapshot_label(label)
+        state = self._ensure_label(label)
+        state.rejected_task_ids = set(committed_epoch.rejected_task_ids)
+        state.staging_mode = BULK_STAGING_MODE_INITIAL
+        state.relative_to_approval_epoch_id = None
+        state.approval_state_cache = BULK_APPROVAL_STATE_APPROVED
+        state.updated_at_utc = utc_now_iso()
+        try:
+            if persist:
+                self._persist_durable_change()
         except Exception:
             self._restore_label(label, previous)
             raise
@@ -492,7 +589,8 @@ class BulkDecisionStore:
 
         Reopened staging pending marks are preserved even when a prior approval
         epoch remains active. Sidecar cache alone never establishes scientific
-        Approved.
+        Approved. A reopened relative epoch that is missing/superseded is left
+        intact for explicit conflict handling (no silent retarget).
         """
 
         views = build_label_approval_views(
@@ -505,14 +603,12 @@ class BulkDecisionStore:
         try:
             for behavior, view in views.items():
                 state = self._ensure_label(behavior)
-                state.approval_state_cache = view.approval_state_cache
-                # Preserve reopen linkage when staging is reopened.
-                if (
-                    state.staging_mode == BULK_STAGING_MODE_REOPENED
-                    and state.relative_to_approval_epoch_id is None
-                    and view.active_epoch is not None
-                ):
-                    state.relative_to_approval_epoch_id = view.active_epoch.epoch_id
+                # Never overwrite reopened cache with approved solely because a
+                # prior journal epoch remains active.
+                if state.staging_mode == BULK_STAGING_MODE_REOPENED:
+                    state.approval_state_cache = BULK_APPROVAL_STATE_REOPENED
+                else:
+                    state.approval_state_cache = view.approval_state_cache
                 state.updated_at_utc = utc_now_iso()
             if persist:
                 self._persist_durable_change()
@@ -736,7 +832,7 @@ def build_proposed_approval_marker_payload(
     inventory_package_run_id: str,
     residual_representation: Mapping[str, str] | None = None,
 ) -> ProposedApprovalMarkerPayload:
-    """Construct the 1C approval-marker payload (does not write journal)."""
+    """Construct the 1C first-approval marker payload (does not write journal)."""
 
     rejected = tuple(str(x) for x in rejected_task_ids)
     retained = tuple(str(x) for x in retained_task_ids)
@@ -774,6 +870,100 @@ def build_proposed_approval_marker_payload(
         n_rejected=len(rejected),
         n_retained=len(retained),
         residual_representation=residual,
+        approval_kind=BULK_APPROVAL_KIND_FIRST,
+        newly_removed_task_ids=rejected,
+        newly_accepted_task_ids=retained,
+    )
+
+
+def build_reapproval_marker_payload(
+    *,
+    epoch_id: str,
+    prior_epoch_id: str,
+    behavior_name: str,
+    review_run_id: str,
+    parent_package_run_id: str,
+    undo_group_id: str,
+    rejected_task_ids: Sequence[str],
+    retained_task_ids: Sequence[str],
+    newly_removed_task_ids: Sequence[str],
+    restored_task_ids: Sequence[str],
+    unchanged_rejected_task_ids: Sequence[str],
+    unchanged_retained_task_ids: Sequence[str],
+    newly_accepted_task_ids: Sequence[str],
+    carried_forward_evidence: Sequence[Mapping[str, Any]],
+    first_event_seq: int,
+    last_event_seq: int,
+    inventory_package_run_id: str,
+    residual_representation: Mapping[str, str] | None = None,
+    restoration_representation: Mapping[str, str] | None = None,
+) -> ProposedApprovalMarkerPayload:
+    """Construct the 1D reapproval marker payload (does not write journal)."""
+
+    rejected = tuple(str(x) for x in rejected_task_ids)
+    retained = tuple(str(x) for x in retained_task_ids)
+    newly_removed = tuple(str(x) for x in newly_removed_task_ids)
+    restored = tuple(str(x) for x in restored_task_ids)
+    unchanged_rejected = tuple(str(x) for x in unchanged_rejected_task_ids)
+    unchanged_retained = tuple(str(x) for x in unchanged_retained_task_ids)
+    newly_accepted = tuple(str(x) for x in newly_accepted_task_ids)
+    overlap = set(rejected) & set(retained)
+    if overlap:
+        raise BulkDecisionError(
+            f"Reapproval marker payload has ambiguous task overlap: "
+            f"{sorted(overlap)!r}."
+        )
+    if not epoch_id or not str(epoch_id).strip():
+        raise BulkDecisionError("Reapproval marker epoch_id is required.")
+    if not prior_epoch_id or not str(prior_epoch_id).strip():
+        raise BulkDecisionError("Reapproval marker prior_epoch_id is required.")
+    if int(last_event_seq) < int(first_event_seq):
+        raise BulkDecisionError("Reapproval marker event-seq range is invalid.")
+    if set(newly_removed) | set(unchanged_rejected) != set(rejected):
+        raise BulkDecisionError(
+            "Reapproval marker rejected partition does not equal "
+            "newly_removed ∪ unchanged_rejected."
+        )
+    if set(restored) | set(unchanged_retained) != set(retained):
+        raise BulkDecisionError(
+            "Reapproval marker retained partition does not equal "
+            "restored ∪ unchanged_retained."
+        )
+    residual = dict(
+        residual_representation
+        if residual_representation is not None
+        else BULK_APPROVAL_RESIDUAL_REPRESENTATION
+    )
+    restoration = dict(
+        restoration_representation
+        if restoration_representation is not None
+        else BULK_RESTORATION_REPRESENTATION
+    )
+    return ProposedApprovalMarkerPayload(
+        schema_version=BULK_APPROVAL_MARKER_SCHEMA_VERSION_V2,
+        marker_kind=OP_BULK_LABEL_APPROVAL,
+        epoch_id=str(epoch_id),
+        behavior_name=str(behavior_name),
+        review_run_id=str(review_run_id),
+        parent_package_run_id=str(parent_package_run_id),
+        undo_group_id=str(undo_group_id),
+        rejected_task_ids=rejected,
+        retained_task_ids=retained,
+        first_event_seq=int(first_event_seq),
+        last_event_seq=int(last_event_seq),
+        inventory_package_run_id=str(inventory_package_run_id),
+        n_rejected=len(rejected),
+        n_retained=len(retained),
+        residual_representation=residual,
+        approval_kind=BULK_APPROVAL_KIND_REAPPROVAL,
+        prior_epoch_id=str(prior_epoch_id),
+        newly_removed_task_ids=newly_removed,
+        restored_task_ids=restored,
+        unchanged_rejected_task_ids=unchanged_rejected,
+        unchanged_retained_task_ids=unchanged_retained,
+        newly_accepted_task_ids=newly_accepted,
+        restoration_representation=restoration,
+        carried_forward_evidence=tuple(dict(item) for item in carried_forward_evidence),
     )
 
 
@@ -818,31 +1008,61 @@ def extract_authoritative_approval_epochs(
     Event-only structural parsing is insufficient for authority. When
     ``inventory`` is omitted, this returns an empty tuple (fail closed) —
     use ``extract_structural_approval_epochs`` for count-based candidates.
+
+    Validation is chronological: each approval group is checked against the
+    journal prefix ending at that group. Reapproval markers must cite the
+    latest already-validated applicable predecessor for their label. Later
+    markers cannot repair an invalid predecessor chain. Historical groups are
+    not judged against future journal events; the caller-supplied cursor only
+    filters which validated epochs remain currently active.
     """
 
     if inventory is None:
         return ()
     by_seq = {int(e.event_seq): e for e in events}
-    epochs: list[AuthoritativeApprovalEpoch] = []
-    for event in events:
-        if event.op != OP_BULK_LABEL_APPROVAL:
-            continue
+    markers = sorted(
+        (e for e in events if e.op == OP_BULK_LABEL_APPROVAL),
+        key=lambda e: int(e.event_seq),
+    )
+    validated_by_id: dict[str, AuthoritativeApprovalEpoch] = {}
+    latest_validated_by_label: dict[str, AuthoritativeApprovalEpoch] = {}
+    active_epochs: list[AuthoritativeApprovalEpoch] = []
+    for event in markers:
         try:
             epoch = _epoch_from_marker_event(event)
             if require_complete_group:
                 _assert_approval_group_complete(epoch, by_seq)
+            # Historical authority uses only the prefix ending at this group.
+            historical_cursor = int(epoch.last_event_seq)
+            prior_epoch = None
+            if epoch.approval_kind == BULK_APPROVAL_KIND_REAPPROVAL:
+                prior_epoch = _resolve_validated_predecessor_epoch(
+                    epoch,
+                    validated_by_id=validated_by_id,
+                    latest_validated_by_label=latest_validated_by_label,
+                )
             assert_approval_group_semantics(
                 epoch,
                 by_seq,
                 inventory=inventory,
                 draft_pins=draft_pins,
-                cursor_event_seq=cursor_event_seq,
-                superseded_event_seqs=superseded_event_seqs,
+                cursor_event_seq=historical_cursor,
+                superseded_event_seqs=(),
+                prior_epoch=prior_epoch,
+                require_resolved_predecessor=True,
             )
         except BulkDecisionError:
+            # Do not record invalid epochs as predecessor candidates.
             continue
-        epochs.append(epoch)
-    return tuple(epochs)
+        validated_by_id[epoch.epoch_id] = epoch
+        latest_validated_by_label[epoch.behavior_name] = epoch
+        if cursor_event_seq is None or is_epoch_active_in_cursor(
+            epoch,
+            cursor_event_seq=cursor_event_seq,
+            superseded_event_seqs=superseded_event_seqs,
+        ):
+            active_epochs.append(epoch)
+    return tuple(active_epochs)
 
 
 def _assert_approval_group_complete(
@@ -867,22 +1087,12 @@ def _assert_approval_group_complete(
         raise BulkDecisionError(
             f"Approval epoch {epoch.epoch_id!r} does not end with approval marker."
         )
-    removals = [e for e in group[:-1] if e.op == OP_SET_EXCLUSIVE_LABEL]
+    exclusive_writes = [e for e in group[:-1] if e.op == OP_SET_EXCLUSIVE_LABEL]
     accepts = [
         e
         for e in group[:-1]
         if e.op == OP_SET_BOUT_REVIEW_STATUS and e.status == STATUS_ACCEPTED
     ]
-    if len(removals) != len(epoch.rejected_task_ids):
-        raise BulkDecisionError(
-            f"Approval epoch {epoch.epoch_id!r} removal count does not match "
-            "rejected task intent."
-        )
-    if len(accepts) != len(epoch.retained_task_ids):
-        raise BulkDecisionError(
-            f"Approval epoch {epoch.epoch_id!r} acceptance count does not match "
-            "retained task intent."
-        )
     unexpected = [
         e
         for e in group[:-1]
@@ -891,6 +1101,54 @@ def _assert_approval_group_complete(
     if unexpected:
         raise BulkDecisionError(
             f"Approval epoch {epoch.epoch_id!r} contains unexpected ops in group."
+        )
+    if epoch.approval_kind == BULK_APPROVAL_KIND_FIRST:
+        if len(exclusive_writes) != len(epoch.rejected_task_ids):
+            raise BulkDecisionError(
+                f"Approval epoch {epoch.epoch_id!r} removal count does not match "
+                "rejected task intent."
+            )
+        if len(accepts) != len(epoch.retained_task_ids):
+            raise BulkDecisionError(
+                f"Approval epoch {epoch.epoch_id!r} acceptance count does not match "
+                "retained task intent."
+            )
+        return
+    if epoch.approval_kind != BULK_APPROVAL_KIND_REAPPROVAL:
+        raise BulkDecisionError(
+            f"Approval epoch {epoch.epoch_id!r} has unsupported approval_kind="
+            f"{epoch.approval_kind!r}."
+        )
+    removals = [
+        e
+        for e in exclusive_writes
+        if str(e.label) == LABEL_UNDEFINED_VALUE
+        and bool(_parse_event_payload(e).get("bulk_removal"))
+    ]
+    restorations = [
+        e
+        for e in exclusive_writes
+        if bool(_parse_event_payload(e).get("bulk_restoration"))
+    ]
+    if len(removals) != len(epoch.newly_removed_task_ids):
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} newly-removed count does not "
+            "match removal events."
+        )
+    if len(restorations) != len(epoch.restored_task_ids):
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} restored count does not match "
+            "restoration events."
+        )
+    if len(accepts) != len(epoch.newly_accepted_task_ids):
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} newly-accepted count does not "
+            "match acceptance events."
+        )
+    if len(exclusive_writes) != len(removals) + len(restorations):
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} has exclusive writes that are "
+            "neither bulk removals nor bulk restorations."
         )
 
 
@@ -902,6 +1160,8 @@ def assert_approval_group_semantics(
     draft_pins: BulkDecisionPins | None = None,
     cursor_event_seq: int | None = None,
     superseded_event_seqs: Collection[int] | None = None,
+    prior_epoch: AuthoritativeApprovalEpoch | None = None,
+    require_resolved_predecessor: bool = False,
 ) -> None:
     """Semantic authority binding for one structurally complete approval group."""
 
@@ -982,14 +1242,325 @@ def assert_approval_group_semantics(
         )
 
     task_by_id = {t.task_id.encode(): t for t in label_tasks}
-    removals = [e for e in group[:-1] if e.op == OP_SET_EXCLUSIVE_LABEL]
+    exclusive_writes = [e for e in group[:-1] if e.op == OP_SET_EXCLUSIVE_LABEL]
     accepts = [
         e
         for e in group[:-1]
         if e.op == OP_SET_BOUT_REVIEW_STATUS and e.status == STATUS_ACCEPTED
     ]
-    _bind_rejected_removal_events(epoch, removals, rejected, task_by_id)
-    _bind_retained_acceptance_events(epoch, accepts, retained, task_by_id)
+    if epoch.approval_kind == BULK_APPROVAL_KIND_FIRST:
+        _bind_rejected_removal_events(epoch, exclusive_writes, rejected, task_by_id)
+        _bind_retained_acceptance_events(epoch, accepts, retained, task_by_id)
+        return
+    if epoch.approval_kind != BULK_APPROVAL_KIND_REAPPROVAL:
+        raise BulkDecisionError(
+            f"Approval epoch {epoch.epoch_id!r} unsupported approval_kind="
+            f"{epoch.approval_kind!r}."
+        )
+    if not epoch.prior_epoch_id:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} missing prior_epoch_id."
+        )
+
+    resolved_prior = prior_epoch
+    if resolved_prior is None:
+        resolved_prior = _lookup_predecessor_epoch_from_events(epoch, by_seq)
+    if resolved_prior is None:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} prior_epoch_id="
+            f"{epoch.prior_epoch_id!r} does not resolve to an applicable "
+            "predecessor in the active journal prefix."
+        )
+    if require_resolved_predecessor and prior_epoch is None:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} lacks a chronologically "
+            "validated predecessor authority."
+        )
+    _assert_predecessor_authority(epoch, resolved_prior)
+    _assert_reapproval_transition_matches_prior(epoch, resolved_prior)
+
+    newly_removed = tuple(str(x) for x in epoch.newly_removed_task_ids)
+    restored = tuple(str(x) for x in epoch.restored_task_ids)
+    unchanged_rejected = tuple(str(x) for x in epoch.unchanged_rejected_task_ids)
+    unchanged_retained = tuple(str(x) for x in epoch.unchanged_retained_task_ids)
+    newly_accepted = tuple(str(x) for x in epoch.newly_accepted_task_ids)
+    if set(newly_removed) | set(unchanged_rejected) != set(rejected):
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} rejected partition mismatch."
+        )
+    if set(restored) | set(unchanged_retained) != set(retained):
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} retained partition mismatch."
+        )
+    if set(newly_accepted) - set(retained):
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} newly_accepted not ⊆ retained."
+        )
+    removals = [
+        e
+        for e in exclusive_writes
+        if str(e.label) == LABEL_UNDEFINED_VALUE
+        and bool(_parse_event_payload(e).get("bulk_removal"))
+    ]
+    restorations = [
+        e
+        for e in exclusive_writes
+        if bool(_parse_event_payload(e).get("bulk_restoration"))
+    ]
+    _bind_rejected_removal_events(epoch, removals, newly_removed, task_by_id)
+    _bind_restoration_events(epoch, restorations, restored, task_by_id)
+    _bind_retained_acceptance_events(epoch, accepts, newly_accepted, task_by_id)
+    restoration_rep = marker_payload.get("restoration_representation")
+    if not isinstance(restoration_rep, dict):
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} missing "
+            "restoration_representation."
+        )
+    for key, expected in BULK_RESTORATION_REPRESENTATION.items():
+        if restoration_rep.get(key) != expected:
+            raise BulkDecisionError(
+                f"Reapproval epoch {epoch.epoch_id!r} restoration_representation "
+                f"mismatch for {key!r}."
+            )
+    carried = marker_payload.get("carried_forward_evidence")
+    if not isinstance(carried, list):
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} missing carried_forward_evidence."
+        )
+    carried_ids = {
+        str(item.get("task_id"))
+        for item in carried
+        if isinstance(item, dict) and item.get("task_id") is not None
+    }
+    expected_carried = set(unchanged_rejected) | set(unchanged_retained)
+    if carried_ids != expected_carried:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} carried_forward_evidence does "
+            "not cover unchanged rejected/retained tasks."
+        )
+    _assert_carried_forward_evidence_items(
+        epoch,
+        carried,
+        unchanged_rejected=set(unchanged_rejected),
+        unchanged_retained=set(unchanged_retained),
+        prior_epoch=resolved_prior,
+    )
+
+
+def _resolve_validated_predecessor_epoch(
+    epoch: AuthoritativeApprovalEpoch,
+    *,
+    validated_by_id: Mapping[str, AuthoritativeApprovalEpoch],
+    latest_validated_by_label: Mapping[str, AuthoritativeApprovalEpoch],
+) -> AuthoritativeApprovalEpoch:
+    """Resolve the chronologically validated latest applicable predecessor."""
+
+    prior_id = str(epoch.prior_epoch_id or "").strip()
+    if not prior_id:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} missing prior_epoch_id."
+        )
+    if prior_id == epoch.epoch_id:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} cannot cite itself as prior."
+        )
+    prior = validated_by_id.get(prior_id)
+    if prior is None:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} prior_epoch_id={prior_id!r} "
+            "is missing or was not semantically validated in the applicable "
+            "active journal prefix."
+        )
+    latest = latest_validated_by_label.get(epoch.behavior_name)
+    if latest is None or latest.epoch_id != prior.epoch_id:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} prior_epoch_id={prior_id!r} "
+            "is not the latest validated applicable predecessor for "
+            f"{epoch.behavior_name!r} at this historical journal position."
+        )
+    return prior
+
+
+def _lookup_predecessor_epoch_from_events(
+    epoch: AuthoritativeApprovalEpoch,
+    by_seq: Mapping[int, CorrectionEvent],
+) -> AuthoritativeApprovalEpoch | None:
+    """Best-effort structural lookup of prior_epoch_id within ``by_seq``."""
+
+    prior_id = str(epoch.prior_epoch_id or "").strip()
+    if not prior_id:
+        return None
+    for event in by_seq.values():
+        if event.op != OP_BULK_LABEL_APPROVAL:
+            continue
+        try:
+            candidate = _epoch_from_marker_event(event)
+        except BulkDecisionError:
+            continue
+        if candidate.epoch_id != prior_id:
+            continue
+        if int(candidate.last_event_seq) >= int(epoch.first_event_seq):
+            continue
+        return candidate
+    return None
+
+
+def _assert_predecessor_authority(
+    epoch: AuthoritativeApprovalEpoch,
+    prior: AuthoritativeApprovalEpoch,
+) -> None:
+    if prior.epoch_id != str(epoch.prior_epoch_id):
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} resolved predecessor "
+            f"{prior.epoch_id!r} does not match prior_epoch_id="
+            f"{epoch.prior_epoch_id!r}."
+        )
+    if prior.epoch_id == epoch.epoch_id:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} cannot cite itself as prior."
+        )
+    if prior.behavior_name != epoch.behavior_name:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} prior_epoch_id="
+            f"{prior.epoch_id!r} belongs to another behavior label "
+            f"({prior.behavior_name!r})."
+        )
+    if prior.review_run_id != epoch.review_run_id:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} prior_epoch_id="
+            f"{prior.epoch_id!r} belongs to another review run."
+        )
+    if prior.parent_package_run_id != epoch.parent_package_run_id:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} prior_epoch_id="
+            f"{prior.epoch_id!r} belongs to another pinned source package."
+        )
+    if int(prior.last_event_seq) >= int(epoch.first_event_seq):
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} prior_epoch_id="
+            f"{prior.epoch_id!r} does not precede the current reapproval group."
+        )
+
+
+def _assert_reapproval_transition_matches_prior(
+    epoch: AuthoritativeApprovalEpoch,
+    prior: AuthoritativeApprovalEpoch,
+) -> None:
+    """Derive expected transition sets from the validated predecessor intent."""
+
+    prior_rejected = {str(x) for x in prior.rejected_task_ids}
+    prior_retained = {str(x) for x in prior.retained_task_ids}
+    new_rejected = {str(x) for x in epoch.rejected_task_ids}
+    new_retained = {str(x) for x in epoch.retained_task_ids}
+    expected_newly_removed = new_rejected - prior_rejected
+    expected_restored = prior_rejected - new_rejected
+    expected_carried_rejected = prior_rejected & new_rejected
+    expected_carried_retained = prior_retained & new_retained
+    if {str(x) for x in epoch.newly_removed_task_ids} != expected_newly_removed:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} newly_removed_task_ids do not "
+            "match the transition from the validated predecessor intent."
+        )
+    if {str(x) for x in epoch.restored_task_ids} != expected_restored:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} restored_task_ids do not "
+            "match the transition from the validated predecessor intent."
+        )
+    if {str(x) for x in epoch.unchanged_rejected_task_ids} != expected_carried_rejected:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} unchanged_rejected_task_ids do "
+            "not match the carried rejected intersection with the predecessor."
+        )
+    if {str(x) for x in epoch.unchanged_retained_task_ids} != expected_carried_retained:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} unchanged_retained_task_ids do "
+            "not match the carried retained intersection with the predecessor."
+        )
+
+
+def _assert_carried_forward_evidence_items(
+    epoch: AuthoritativeApprovalEpoch,
+    carried: Sequence[Any],
+    *,
+    unchanged_rejected: set[str],
+    unchanged_retained: set[str],
+    prior_epoch: AuthoritativeApprovalEpoch,
+) -> None:
+    allowed_rejected_kinds = {
+        "carried_forward_bulk_removal",
+        "satisfied_removal_intent_preserved",
+    }
+    allowed_retained_kinds = {
+        "unchanged_classification_valid",
+        "prior_acceptance_still_valid",
+    }
+    seen: set[str] = set()
+    for item in carried:
+        if not isinstance(item, dict):
+            raise BulkDecisionError(
+                f"Reapproval epoch {epoch.epoch_id!r} has malformed "
+                "carried_forward_evidence item."
+            )
+        task_id = str(item.get("task_id") or "")
+        if not task_id or task_id in seen:
+            raise BulkDecisionError(
+                f"Reapproval epoch {epoch.epoch_id!r} has missing/duplicated "
+                "carried_forward_evidence task identity."
+            )
+        seen.add(task_id)
+        kind = str(item.get("evidence_kind") or "")
+        decision = str(item.get("decision") or "")
+        prior_id = str(item.get("prior_epoch_id") or "")
+        if prior_id and prior_id != prior_epoch.epoch_id:
+            raise BulkDecisionError(
+                f"Reapproval epoch {epoch.epoch_id!r} carried_forward_evidence "
+                f"for {task_id!r} cites unexpected prior_epoch_id={prior_id!r}."
+            )
+        if task_id in unchanged_rejected:
+            if decision not in ("", "rejected"):
+                raise BulkDecisionError(
+                    f"Reapproval epoch {epoch.epoch_id!r} carried evidence for "
+                    f"rejected task {task_id!r} has decision={decision!r}."
+                )
+            if kind not in allowed_rejected_kinds:
+                raise BulkDecisionError(
+                    f"Reapproval epoch {epoch.epoch_id!r} carried evidence for "
+                    f"rejected task {task_id!r} has unsupported "
+                    f"evidence_kind={kind!r}."
+                )
+            if kind == "carried_forward_bulk_removal":
+                if item.get("bulk_restoration_ownership_established") is False:
+                    raise BulkDecisionError(
+                        f"Reapproval epoch {epoch.epoch_id!r} claims bulk "
+                        f"removal ownership for {task_id!r} while reporting it "
+                        "as not established."
+                    )
+            elif (
+                kind == "satisfied_removal_intent_preserved"
+                and item.get("bulk_restoration_ownership_established") is True
+            ):
+                raise BulkDecisionError(
+                    f"Reapproval epoch {epoch.epoch_id!r} preserves "
+                    f"satisfied removal for {task_id!r} while falsely "
+                    "claiming bulk restoration ownership."
+                )
+        elif task_id in unchanged_retained:
+            if decision not in ("", "retained"):
+                raise BulkDecisionError(
+                    f"Reapproval epoch {epoch.epoch_id!r} carried evidence for "
+                    f"retained task {task_id!r} has decision={decision!r}."
+                )
+            if kind not in allowed_retained_kinds:
+                raise BulkDecisionError(
+                    f"Reapproval epoch {epoch.epoch_id!r} carried evidence for "
+                    f"retained task {task_id!r} has unsupported "
+                    f"evidence_kind={kind!r}."
+                )
+        else:
+            raise BulkDecisionError(
+                f"Reapproval epoch {epoch.epoch_id!r} carried_forward_evidence "
+                f"includes undeclared task {task_id!r}."
+            )
 
 
 def _bind_rejected_removal_events(
@@ -1082,6 +1653,99 @@ def _bind_rejected_removal_events(
         if event.undo_group_id != epoch.undo_group_id:
             raise BulkDecisionError(
                 f"Approval epoch {epoch.epoch_id!r} removal undo_group mismatch."
+            )
+
+
+def _bind_restoration_events(
+    epoch: AuthoritativeApprovalEpoch,
+    restorations: Sequence[CorrectionEvent],
+    restored_ids: Sequence[str],
+    task_by_id: Mapping[str, BulkTask],
+) -> None:
+    seen: set[str] = set()
+    by_task: dict[str, CorrectionEvent] = {}
+    for event in restorations:
+        payload = _parse_event_payload(event)
+        task_id = str(payload.get("bulk_task_id") or "")
+        if not task_id:
+            raise BulkDecisionError(
+                f"Reapproval epoch {epoch.epoch_id!r} restoration event_seq="
+                f"{event.event_seq} missing bulk_task_id binding."
+            )
+        if task_id in seen:
+            raise BulkDecisionError(
+                f"Reapproval epoch {epoch.epoch_id!r} has duplicated restoration "
+                f"binding for task_id={task_id!r}."
+            )
+        seen.add(task_id)
+        by_task[task_id] = event
+    missing = [tid for tid in restored_ids if tid not in by_task]
+    if missing:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} missing restoration events for "
+            f"tasks {missing!r}."
+        )
+    extra = sorted(set(by_task) - set(restored_ids))
+    if extra:
+        raise BulkDecisionError(
+            f"Reapproval epoch {epoch.epoch_id!r} has restoration events for "
+            f"undeclared tasks {extra!r}."
+        )
+    for task_id in restored_ids:
+        event = by_task[task_id]
+        task = task_by_id[task_id]
+        payload = _parse_event_payload(event)
+        if str(event.label) != task.behavior_name:
+            raise BulkDecisionError(
+                f"Reapproval epoch {epoch.epoch_id!r} restoration for {task_id!r} "
+                "does not restore the automated label."
+            )
+        if not bool(payload.get("bulk_restoration")):
+            raise BulkDecisionError(
+                f"Reapproval epoch {epoch.epoch_id!r} restoration for {task_id!r} "
+                "missing bulk_restoration flag."
+            )
+        if str(payload.get("expected_label") or "") != LABEL_UNDEFINED_VALUE:
+            raise BulkDecisionError(
+                f"Reapproval epoch {epoch.epoch_id!r} restoration for {task_id!r} "
+                "has wrong expected_label."
+            )
+        if (
+            payload.get("expected_undefined_reason")
+            != UNDEFINED_REASON_MANUALLY_REMOVED
+        ):
+            raise BulkDecisionError(
+                f"Reapproval epoch {epoch.epoch_id!r} restoration for {task_id!r} "
+                "has wrong expected_undefined_reason."
+            )
+        if str(payload.get("original_automated_label") or "") != task.behavior_name:
+            raise BulkDecisionError(
+                f"Reapproval epoch {epoch.epoch_id!r} restoration for {task_id!r} "
+                "has wrong original_automated_label."
+            )
+        if event.focal_id is None or int(event.focal_id) != int(task.focal_id):
+            raise BulkDecisionError(
+                f"Reapproval epoch {epoch.epoch_id!r} restoration focal mismatch."
+            )
+        if event.partner_id is None or int(event.partner_id) != int(task.partner_id):
+            raise BulkDecisionError(
+                f"Reapproval epoch {epoch.epoch_id!r} restoration partner mismatch."
+            )
+        if event.start_sample_idx is None or int(event.start_sample_idx) != int(
+            task.start_sample_idx
+        ):
+            raise BulkDecisionError(
+                f"Reapproval epoch {epoch.epoch_id!r} restoration start mismatch."
+            )
+        if event.end_sample_idx is None or int(event.end_sample_idx) != int(
+            task.end_sample_idx
+        ):
+            raise BulkDecisionError(
+                f"Reapproval epoch {epoch.epoch_id!r} restoration end mismatch."
+            )
+        if event.undo_group_id != epoch.undo_group_id:
+            raise BulkDecisionError(
+                f"Reapproval epoch {epoch.epoch_id!r} restoration undo_group mismatch."
             )
 
 
@@ -1192,11 +1856,8 @@ def _epoch_from_marker_event(event: CorrectionEvent) -> AuthoritativeApprovalEpo
         raise BulkDecisionError(f"Approval marker payload is not JSON: {exc}") from exc
     if not isinstance(raw, dict):
         raise BulkDecisionError("Approval marker payload must be a JSON object.")
-    schema = raw.get("schema_version")
-    if schema not in (
-        BULK_APPROVAL_MARKER_SCHEMA_VERSION,
-        PROPOSED_BULK_APPROVAL_MARKER_SCHEMA_VERSION,
-    ):
+    schema = str(raw.get("schema_version") or "")
+    if schema not in BULK_APPROVAL_MARKER_SCHEMA_VERSIONS:
         raise BulkDecisionError(
             f"Unsupported approval marker schema_version={schema!r}."
         )
@@ -1214,6 +1875,30 @@ def _epoch_from_marker_event(event: CorrectionEvent) -> AuthoritativeApprovalEpo
     rejected = tuple(str(x) for x in (raw.get("rejected_task_ids") or ()))
     retained = tuple(str(x) for x in (raw.get("retained_task_ids") or ()))
     undo_group_id = str(raw.get("undo_group_id") or event.undo_group_id or "")
+    approval_kind = str(raw.get("approval_kind") or BULK_APPROVAL_KIND_FIRST)
+    if approval_kind not in BULK_APPROVAL_KINDS:
+        raise BulkDecisionError(
+            f"Unsupported approval_kind={approval_kind!r}."
+        )
+    prior_epoch_id = raw.get("prior_epoch_id")
+    newly_removed = tuple(str(x) for x in (raw.get("newly_removed_task_ids") or ()))
+    restored = tuple(str(x) for x in (raw.get("restored_task_ids") or ()))
+    unchanged_rejected = tuple(
+        str(x) for x in (raw.get("unchanged_rejected_task_ids") or ())
+    )
+    unchanged_retained = tuple(
+        str(x) for x in (raw.get("unchanged_retained_task_ids") or ())
+    )
+    newly_accepted = tuple(str(x) for x in (raw.get("newly_accepted_task_ids") or ()))
+    if schema == BULK_APPROVAL_MARKER_SCHEMA_VERSION:
+        # First-approval v1: transition sets are implied by the final partition.
+        approval_kind = BULK_APPROVAL_KIND_FIRST
+        newly_removed = rejected
+        restored = ()
+        unchanged_rejected = ()
+        unchanged_retained = ()
+        newly_accepted = retained
+        prior_epoch_id = None
     epoch = AuthoritativeApprovalEpoch(
         epoch_id=str(raw.get("epoch_id") or ""),
         behavior_name=str(raw.get("behavior_name") or ""),
@@ -1225,6 +1910,16 @@ def _epoch_from_marker_event(event: CorrectionEvent) -> AuthoritativeApprovalEpo
         retained_task_ids=retained,
         parent_package_run_id=str(raw.get("parent_package_run_id") or ""),
         review_run_id=str(raw.get("review_run_id") or ""),
+        approval_kind=approval_kind,
+        prior_epoch_id=(
+            None if prior_epoch_id is None else str(prior_epoch_id) or None
+        ),
+        newly_removed_task_ids=newly_removed,
+        restored_task_ids=restored,
+        unchanged_rejected_task_ids=unchanged_rejected,
+        unchanged_retained_task_ids=unchanged_retained,
+        newly_accepted_task_ids=newly_accepted,
+        schema_version=schema,
     )
     _validate_epoch_shape(epoch)
     residual = raw.get("residual_representation")
@@ -1357,6 +2052,10 @@ def _validate_epoch_shape(epoch: AuthoritativeApprovalEpoch) -> None:
         raise BulkDecisionError("Approval epoch behavior_name is required.")
     if not epoch.undo_group_id or not str(epoch.undo_group_id).strip():
         raise BulkDecisionError("Approval epoch undo_group_id is required.")
+    if epoch.approval_kind not in BULK_APPROVAL_KINDS:
+        raise BulkDecisionError(
+            f"Approval epoch has unsupported approval_kind={epoch.approval_kind!r}."
+        )
     if int(epoch.last_event_seq) < int(epoch.first_event_seq):
         raise BulkDecisionError("Approval epoch event-seq range is invalid.")
     if int(epoch.marker_event_seq) < int(epoch.first_event_seq) or int(
@@ -1369,6 +2068,10 @@ def _validate_epoch_shape(epoch: AuthoritativeApprovalEpoch) -> None:
     if overlap:
         raise BulkDecisionError(
             f"Approval epoch has ambiguous task intent overlap: {sorted(overlap)!r}."
+        )
+    if epoch.approval_kind == BULK_APPROVAL_KIND_REAPPROVAL and not epoch.prior_epoch_id:
+        raise BulkDecisionError(
+            "Reapproval epoch requires prior_epoch_id."
         )
 
 

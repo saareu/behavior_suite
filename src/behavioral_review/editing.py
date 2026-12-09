@@ -714,6 +714,32 @@ class EditingSession:
 
         return _approve(self, store, inventory, behavior_name=behavior_name)
 
+    def reopen_bulk_label(
+        self,
+        store: Any,
+        inventory: Any,
+        *,
+        behavior_name: str,
+    ) -> Any:
+        """Reopen one bulk-reviewed label for editable pending decisions."""
+
+        from behavioral_review.bulk_reopen import reopen_bulk_label as _reopen
+
+        return _reopen(self, store, inventory, behavior_name=behavior_name)
+
+    def reapprove_bulk_label(
+        self,
+        store: Any,
+        inventory: Any,
+        *,
+        behavior_name: str,
+    ) -> Any:
+        """Reapprove one bulk-reviewed label with compensating journal events."""
+
+        from behavioral_review.bulk_reopen import reapprove_bulk_label as _reapprove
+
+        return _reapprove(self, store, inventory, behavior_name=behavior_name)
+
     def _commit_events(self, events: list[CorrectionEvent]) -> list[CorrectionEvent]:
         self._require_editing_gate(require_draft=True)
         assert self.draft is not None

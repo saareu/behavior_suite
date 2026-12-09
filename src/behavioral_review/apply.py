@@ -604,6 +604,24 @@ def _apply_exclusive(states: pd.DataFrame, event: CorrectionEvent) -> None:
                 f"direction=({focal},{partner}) interval=[{start},{end}]: "
                 f"expected {expected_label!r}, found {unexpected!r}."
             )
+    expected_reason = payload.get("expected_undefined_reason")
+    if expected_reason is not None:
+        if "undefined_reason" not in states.columns:
+            raise EditingError(
+                "Exclusive write expected_undefined_reason precondition requires "
+                "an undefined_reason column."
+            )
+        wanted = normalize_undefined_reason(expected_reason) or str(expected_reason)
+        current_reasons = (
+            states.loc[mask, "undefined_reason"].fillna("").astype(str)
+        )
+        if not bool((current_reasons == wanted).all()):
+            unexpected = sorted({str(x) for x in current_reasons.tolist()})
+            raise EditingError(
+                "Exclusive write expected_undefined_reason precondition failed "
+                f"for direction=({focal},{partner}) interval=[{start},{end}]: "
+                f"expected {wanted!r}, found {unexpected!r}."
+            )
     states.loc[mask, "behavior_label"] = label
     if "label_reconstruction" in states.columns:
         states.loc[mask, "label_reconstruction"] = LABEL_RECONSTRUCTION_MANUAL

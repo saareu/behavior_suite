@@ -147,7 +147,31 @@ PROPOSED_OP_BULK_LABEL_APPROVAL = OP_BULK_LABEL_APPROVAL
 BULK_APPROVAL_MARKER_SCHEMA_VERSION = (
     "behavioral_review_bulk_label_approval_marker_v1"
 )
+# Reapproval / compensating-transition marker schema (Increment 1D).
+BULK_APPROVAL_MARKER_SCHEMA_VERSION_V2 = (
+    "behavioral_review_bulk_label_approval_marker_v2"
+)
 PROPOSED_BULK_APPROVAL_MARKER_SCHEMA_VERSION = BULK_APPROVAL_MARKER_SCHEMA_VERSION
+BULK_APPROVAL_MARKER_SCHEMA_VERSIONS = frozenset(
+    {
+        BULK_APPROVAL_MARKER_SCHEMA_VERSION,
+        BULK_APPROVAL_MARKER_SCHEMA_VERSION_V2,
+    }
+)
+BULK_APPROVAL_KIND_FIRST = "first"
+BULK_APPROVAL_KIND_REAPPROVAL = "reapproval"
+BULK_APPROVAL_KINDS = frozenset(
+    {BULK_APPROVAL_KIND_FIRST, BULK_APPROVAL_KIND_REAPPROVAL}
+)
+# Reviewed restoration representation (manual-review provenance retained).
+BULK_RESTORATION_REPRESENTATION: dict[str, str] = {
+    "behavior_label_source": "original_automated_label",
+    "undefined_reason": "",
+    "label_reconstruction": LABEL_RECONSTRUCTION_MANUAL,
+    "exclusive_pred_policy": "sync_to_restored_label",
+    "hierarchy_residual_kind_policy": "preserve",
+    "manual_review_provenance": "retained",
+}
 
 # Pending bulk staging vocabulary (sidecar only; not scientific approval).
 BULK_STAGING_MODE_INITIAL = "initial"
