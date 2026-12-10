@@ -1,0 +1,56 @@
+{
+  "evidence_class": "programmatic_gui_smoke",
+  "visible_desktop_observation": false,
+  "laboratory_acceptance": false,
+  "synthetic_eligibility_patch": true,
+  "steps": [
+    {
+      "step": "inspection_bulk",
+      "draft_open": false,
+      "editing_available": false
+    },
+    {
+      "step": "editable_bulk",
+      "draft_open": true,
+      "editing_available": true
+    },
+    {
+      "step": "marks",
+      "pending_rejected": 2,
+      "label_task_count": 2
+    },
+    {
+      "step": "filters",
+      "marked_shown": 2,
+      "retained_shown": 0,
+      "complete_label": 2
+    },
+    {
+      "step": "publish_preview_pending_warnings",
+      "warnings": [
+        "Label 'Approach' has 2 pending bulk rejection mark(s) not yet applied; approve or clear before publishing."
+      ]
+    },
+    {
+      "step": "approve",
+      "accepted": true,
+      "outcome_kind": "success",
+      "can_undo": true,
+      "scientifically_committed": true
+    }
+  ],
+  "performance": {
+    "mark_persist_ms": [
+      1.755,
+      1.8
+    ],
+    "mark_ui_refresh_ms": [
+      2.765,
+      2.652
+    ],
+    "approve_wall_ms": 95.851,
+    "selected_label_n": 2
+  },
+  "exit_notes": [],
+  "package_run_id": "results_package__review_synth"
+}

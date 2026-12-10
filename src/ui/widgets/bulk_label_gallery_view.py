@@ -1,11 +1,14 @@
-"""Read-only animated label gallery for S10 Bulk Review (Sprint 2)."""
+"""Animated label gallery for S10 Bulk Review (Sprint 2 + Sprint 3 marking)."""
 
 from __future__ import annotations
+
+from collections.abc import Mapping
 
 import numpy as np
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPaintEvent
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFrame,
@@ -24,17 +27,44 @@ from behavioral_review.bulk_gallery import (
     BulkGalleryPresentation,
     display_label_for_behavior,
 )
-from behavioral_review.contracts import BULK_GALLERY_DEFAULT_COLUMNS
+from behavioral_review.bulk_interactive import BulkCardPresentationState
+from behavioral_review.contracts import (
+    BULK_CARD_PRESENTATION_APPLIED_ACCEPTED,
+    BULK_CARD_PRESENTATION_APPLIED_REMOVED,
+    BULK_CARD_PRESENTATION_MARKED_FALSE_POSITIVE,
+    BULK_CARD_PRESENTATION_PENDING_NEW_REMOVAL,
+    BULK_CARD_PRESENTATION_PENDING_RESTORATION,
+    BULK_CARD_PRESENTATION_READ_ONLY,
+    BULK_CARD_PRESENTATION_REOPENED_CARRIED_REJECTED,
+    BULK_CARD_PRESENTATION_REOPENED_CARRIED_RETAINED,
+    BULK_CARD_PRESENTATION_RETAINED_CANDIDATE,
+    BULK_CARD_PRESENTATION_VALIDITY_CONFLICT,
+    BULK_GALLERY_DEFAULT_COLUMNS,
+)
 from ui.widgets.bout_gallery_view import _PreviewPane
 from ui.widgets.video_frame_view import fit_image_target_rect
 
+_KIND_BORDER = {
+    BULK_CARD_PRESENTATION_MARKED_FALSE_POSITIVE: "#ef6c00",
+    BULK_CARD_PRESENTATION_APPLIED_REMOVED: "#e65100",
+    BULK_CARD_PRESENTATION_PENDING_NEW_REMOVAL: "#ff8f00",
+    BULK_CARD_PRESENTATION_REOPENED_CARRIED_REJECTED: "#fb8c00",
+    BULK_CARD_PRESENTATION_RETAINED_CANDIDATE: "#546e7a",
+    BULK_CARD_PRESENTATION_APPLIED_ACCEPTED: "#2e7d32",
+    BULK_CARD_PRESENTATION_PENDING_RESTORATION: "#00897b",
+    BULK_CARD_PRESENTATION_REOPENED_CARRIED_RETAINED: "#558b2f",
+    BULK_CARD_PRESENTATION_VALIDITY_CONFLICT: "#c62828",
+    BULK_CARD_PRESENTATION_READ_ONLY: "#455a64",
+}
+
 
 class BulkGalleryCardWidget(QFrame):
-    """One immutable bulk-task card (presentation only; no decision controls)."""
+    """One immutable bulk-task card with an explicit false-positive control."""
 
     clicked = Signal(str)
     expand_requested = Signal(str)
     hover_changed = Signal(str, bool)
+    mark_toggled = Signal(str, bool)
 
     def __init__(
         self,
@@ -45,13 +75,11 @@ class BulkGalleryCardWidget(QFrame):
         self.card_id = binding.card_id
         self.task_id_encoded = binding.task_id_encoded
         self._mapping_error = binding.mapping_error
+        self._updating_decision = False
         self.setFrameShape(QFrame.Shape.StyledPanel)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
-        self.setStyleSheet(
-            "BulkGalleryCardWidget { border: 2px solid #455a64; background: #263238; }"
-            "BulkGalleryCardWidget[selected='true'] { border-color: #ffeb3b; }"
-        )
+        self._apply_border("#455a64")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
         layout.setSpacing(4)
@@ -74,17 +102,42 @@ class BulkGalleryCardWidget(QFrame):
         self.meta_label.setWordWrap(True)
         self.meta_label.setStyleSheet("color: #b0bec5; font-size: 11px;")
         layout.addWidget(self.meta_label)
+        self.status_label = QLabel("Retained candidate")
+        self.status_label.setWordWrap(True)
+        self.status_label.setStyleSheet("color: #90caf9; font-size: 11px;")
+        layout.addWidget(self.status_label)
+        self.mark_checkbox = QCheckBox("False positive")
+        self.mark_checkbox.setToolTip(
+            "Mark this automated detection as a pending false positive. "
+            "Does not change scientific labels until Approve Label."
+        )
+        self.mark_checkbox.setEnabled(False)
+        self.mark_checkbox.toggled.connect(self._on_mark_toggled)
+        layout.addWidget(self.mark_checkbox)
         expand = QPushButton("Expand")
-        expand.setToolTip("Open expanded clip inspection (read-only).")
+        expand.setToolTip("Open expanded clip inspection (marking stays on the card).")
         expand.clicked.connect(lambda: self.expand_requested.emit(self.card_id))
         layout.addWidget(expand)
         if binding.mapping_error:
             self.set_mapping_error(binding.mapping_error)
         self.setToolTip(
             f"Task {binding.task_id_encoded}\n"
-            "Click to select · Expand for larger inspection."
+            "Click to select · checkbox marks false positive · Expand inspects."
         )
         self._selected = False
+
+    def _apply_border(self, color: str) -> None:
+        self.setStyleSheet(
+            "BulkGalleryCardWidget {"
+            f" border: 2px solid {color}; background: #263238;"
+            "}"
+            "BulkGalleryCardWidget[selected='true'] { border-color: #ffeb3b; }"
+        )
+
+    def _on_mark_toggled(self, checked: bool) -> None:
+        if self._updating_decision:
+            return
+        self.mark_toggled.emit(self.card_id, bool(checked))
 
     def set_selected(self, selected: bool) -> None:
         self._selected = bool(selected)
@@ -108,13 +161,46 @@ class BulkGalleryCardWidget(QFrame):
             self.error_label.clear()
             self.error_label.setVisible(False)
 
+    def set_decision_state(self, card_state: BulkCardPresentationState | None) -> None:
+        """Update checkbox + status styling without recreating the card."""
+
+        self._updating_decision = True
+        try:
+            if card_state is None:
+                self.mark_checkbox.setChecked(False)
+                self.mark_checkbox.setEnabled(False)
+                self.status_label.setText("Retained candidate")
+                self._apply_border("#455a64")
+                return
+            self.mark_checkbox.setChecked(bool(card_state.checkbox_checked))
+            self.mark_checkbox.setEnabled(bool(card_state.checkbox_enabled))
+            self.status_label.setText(str(card_state.summary_text))
+            border = _KIND_BORDER.get(card_state.presentation_kind, "#455a64")
+            if card_state.validity_conflict:
+                border = _KIND_BORDER[BULK_CARD_PRESENTATION_VALIDITY_CONFLICT]
+            self._apply_border(border)
+        finally:
+            self._updating_decision = False
+
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
+            child = self.childAt(event.position().toPoint())
+            if isinstance(child, QCheckBox) or (
+                child is not None and isinstance(child.parentWidget(), QCheckBox)
+            ):
+                super().mousePressEvent(event)
+                return
             self.clicked.emit(self.card_id)
         super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
+            child = self.childAt(event.position().toPoint())
+            if isinstance(child, QCheckBox) or (
+                child is not None and isinstance(child.parentWidget(), QCheckBox)
+            ):
+                super().mouseDoubleClickEvent(event)
+                return
             self.expand_requested.emit(self.card_id)
         super().mouseDoubleClickEvent(event)
 
@@ -128,7 +214,7 @@ class BulkGalleryCardWidget(QFrame):
 
 
 class BulkExpandedPreviewDialog(QDialog):
-    """Read-only enlarged clip inspection for one immutable bulk task."""
+    """Enlarged clip inspection for one immutable bulk task."""
 
     def __init__(
         self,
@@ -137,6 +223,7 @@ class BulkExpandedPreviewDialog(QDialog):
         *,
         preview_pad_sec: float | None = None,
         preview_clip_duration_sec: float | None = None,
+        card_state: BulkCardPresentationState | None = None,
     ) -> None:
         super().__init__(parent)
         self.card_id = binding.card_id
@@ -148,8 +235,6 @@ class BulkExpandedPreviewDialog(QDialog):
         layout = QVBoxLayout(self)
         self.preview = _LargePreviewPane()
         layout.addWidget(self.preview, 1)
-        # Minimal bout-versus-context indicator: scientific bout duration is
-        # distinct from padded preview clip duration (no overlay framework).
         timing_lines = [
             f"id {binding.display_id}",
             f"task {binding.task_id_encoded}",
@@ -170,6 +255,8 @@ class BulkExpandedPreviewDialog(QDialog):
                 f"preview clip {float(preview_clip_duration_sec):.3f}s{pad} "
                 "(padded context; not scientific bout length)"
             )
+        if card_state is not None:
+            timing_lines.append(f"review state: {card_state.summary_text}")
         meta = QLabel("\n".join(timing_lines))
         meta.setWordWrap(True)
         layout.addWidget(meta)
@@ -177,6 +264,12 @@ class BulkExpandedPreviewDialog(QDialog):
             err = QLabel(f"Preview unavailable: {binding.mapping_error}")
             err.setStyleSheet("color: #c62828;")
             layout.addWidget(err)
+        note = QLabel(
+            "Marking remains on the gallery card checkbox; expansion is inspection only."
+        )
+        note.setWordWrap(True)
+        note.setStyleSheet("color: #90a4ae;")
+        layout.addWidget(note)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
@@ -228,20 +321,23 @@ class _LargePreviewPane(QWidget):
 
 
 class BulkLabelGalleryView(QWidget):
-    """Scrollable bulk-label gallery with density + expand + hover signals."""
+    """Scrollable bulk-label gallery with density, expand, hover, and mark signals."""
 
     card_selected = Signal(str)
     expand_requested = Signal(str)
     hover_card_changed = Signal(object)  # card_id | None
     visible_cards_changed = Signal(object)
+    mark_toggled = Signal(str, bool)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._cards: dict[str, BulkGalleryCardWidget] = {}
         self._bindings: dict[str, BulkGalleryCardBinding] = {}
+        self._card_states: dict[str, BulkCardPresentationState] = {}
         self._selected_card_id: str | None = None
         self._columns = int(BULK_GALLERY_DEFAULT_COLUMNS)
         self._hovered_card_id: str | None = None
+        self._editing_available = False
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         self.summary_label = QLabel("Bulk Review gallery not loaded.")
@@ -274,16 +370,12 @@ class BulkLabelGalleryView(QWidget):
             return
         self._columns = value
         if self._bindings:
-            # Rebuild layout only; preserve bindings/selection.
             selected = self._selected_card_id
-            presentation_bindings = tuple(
-                self._bindings[cid] for cid in self._cards if cid in self._bindings
-            )
-            # Prefer stable order from current widgets insertion order.
             ordered = tuple(self._bindings[cid] for cid in self._cards)
-            self._rebuild_cards(ordered if ordered else presentation_bindings)
+            self._rebuild_cards(ordered)
             if selected:
                 self.set_selected_card(selected)
+            self.apply_card_states(self._card_states)
             QTimer.singleShot(0, self._emit_visible)
 
     def set_presentation(
@@ -291,6 +383,8 @@ class BulkLabelGalleryView(QWidget):
         presentation: BulkGalleryPresentation | None,
         *,
         selected_card_id: str | None = None,
+        card_states: Mapping[str, BulkCardPresentationState] | None = None,
+        editing_available: bool = False,
     ) -> None:
         while self.grid_host.count():
             item = self.grid_host.takeAt(0)
@@ -301,6 +395,8 @@ class BulkLabelGalleryView(QWidget):
         self._bindings.clear()
         self._selected_card_id = selected_card_id
         self._hovered_card_id = None
+        self._editing_available = bool(editing_available)
+        self._card_states = dict(card_states or {})
         if presentation is None:
             self.content.setMinimumHeight(0)
             self.summary_label.setText("Bulk Review gallery not loaded.")
@@ -323,10 +419,18 @@ class BulkLabelGalleryView(QWidget):
                 f"{len(presentation.mapping_errors)} clip mapping warning(s); "
                 "tasks remain listed."
             )
+        elif self._editing_available:
+            self.status_label.setText(
+                "Editable bulk review · pending marks are staging only until "
+                "Approve / Reapprove Label."
+            )
         else:
-            self.status_label.setText("Read-only inspection · no scientific edits.")
+            self.status_label.setText(
+                "Read-only inspection · open a writable draft to mark false positives."
+            )
 
         self._rebuild_cards(presentation.bindings)
+        self.apply_card_states(self._card_states)
         if (
             self._selected_card_id is not None
             and self._selected_card_id not in self._cards
@@ -336,6 +440,21 @@ class BulkLabelGalleryView(QWidget):
             self._cards[self._selected_card_id].set_selected(True)
         self._refresh_content_geometry()
         QTimer.singleShot(0, self._emit_visible)
+
+    def apply_card_states(
+        self, card_states: Mapping[str, BulkCardPresentationState] | None
+    ) -> None:
+        """Update existing card decision visuals without recreating widgets."""
+
+        self._card_states = dict(card_states or {})
+        for card_id, widget in list(self._cards.items()):
+            if not isValid(widget):
+                self._cards.pop(card_id, None)
+                continue
+            state = self._card_states.get(widget.task_id_encoded)
+            if state is None:
+                state = self._card_states.get(card_id)
+            widget.set_decision_state(state)
 
     def apply_preview_frame(self, card_id: str, frame: np.ndarray | None) -> None:
         widget = self._cards.get(card_id)
@@ -405,6 +524,7 @@ class BulkLabelGalleryView(QWidget):
             widget.clicked.connect(self._on_card_clicked)
             widget.expand_requested.connect(self.expand_requested.emit)
             widget.hover_changed.connect(self._on_hover_changed)
+            widget.mark_toggled.connect(self.mark_toggled.emit)
             self._cards[binding.card_id] = widget
             grid.addWidget(widget, i // self._columns, i % self._columns)
         self.grid_host.addWidget(wrap)
@@ -443,7 +563,7 @@ class BulkLabelGalleryView(QWidget):
         )
         if hint_h < 64 and self._cards:
             rows = (len(self._cards) + self._columns - 1) // self._columns
-            hint_h = max(hint_h, rows * 160 + max(1, len(self._cards)) * 8)
+            hint_h = max(hint_h, rows * 180 + max(1, len(self._cards)) * 8)
         self.content.setMinimumHeight(max(1, hint_h))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
@@ -460,7 +580,7 @@ class BulkLabelGalleryView(QWidget):
         if reason == "label_not_in_inventory":
             return f"Behavior {presentation.behavior_name!r} is not in the inventory."
         if reason == "no_tasks_matching_filter":
-            return "No tasks match the current focal filter."
+            return "No tasks match the current focal/presentation filter."
         if reason == "unsupported_clip_mapping":
             return "Clip mapping unavailable for the displayed tasks."
         return "No bulk gallery tasks to display."

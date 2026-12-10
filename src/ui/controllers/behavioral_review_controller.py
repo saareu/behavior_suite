@@ -8,7 +8,7 @@ correction logic stays in ``behavioral_review`` — never duplicated here.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -21,6 +21,7 @@ from behavioral_review import (
     BULK_GALLERY_PLAYBACK_AUTOPLAY,
     BULK_GALLERY_PLAYBACK_HOVER,
     BULK_GALLERY_SORT_TIME,
+    BULK_PRESENTATION_FILTER_ALL,
     EXCLUSIVE_ETHOGRAM_LABELS,
     GALLERY_DEFAULT_MAX_CONCURRENT_PREVIEWS,
     GALLERY_DEFAULT_PREVIEW_PAD_SEC,
@@ -38,7 +39,11 @@ from behavioral_review import (
     STATUS_VOIDED,
     BehavioralReviewError,
     BoutFilter,
+    BulkApprovalError,
+    BulkDecisionError,
+    BulkDecisionStore,
     BulkGalleryPresentation,
+    BulkLabelPresentationState,
     BulkTaskInventory,
     EditingError,
     EditingSession,
@@ -54,6 +59,7 @@ from behavioral_review import (
     SessionError,
     TimelineView,
     build_bulk_gallery_presentation,
+    build_bulk_label_presentation_state,
     build_bulk_task_inventory,
     build_gallery_from_automated_bouts,
     build_gallery_from_published_review,
@@ -61,13 +67,18 @@ from behavioral_review import (
     classify_analysis_source,
     deep_link_target_for_card,
     eligible_bulk_playback_card_ids,
+    filter_bindings_by_presentation,
     filter_eligible_gallery_review_cards,
     gallery_source_kind_from_analysis,
     gallery_status_target_for_card,
+    inspect_bulk_label_review_state,
     normalize_bulk_gallery_sort,
+    normalize_bulk_presentation_filter,
     open_editing_session,
+    reconcile_bulk_decisions_after_cursor_move,
     reopen_reviewed_run,
     summarize_behavioral_review_project,
+    summarize_pending_bulk_decisions_for_publish,
 )
 from behavioral_review.contracts import (
     BOUT_ID_KIND_SOURCE_S8,
@@ -178,6 +189,36 @@ EDIT_OP_SET_STATUS_BULK = "set_bout_status_bulk"
 EDIT_OP_ADD_NOTE = "add_note"
 EDIT_OP_UNDO = "undo"
 EDIT_OP_REDO = "redo"
+# Sprint 3 Interactive Bulk Review whole-label scientific operations.
+EDIT_OP_BULK_APPROVE = "bulk_approve_label"
+EDIT_OP_BULK_REOPEN = "bulk_reopen_label"
+EDIT_OP_BULK_REAPPROVE = "bulk_reapprove_label"
+
+# Whole-label bulk ops dispatched through the edit worker.
+_BULK_EDIT_OPS = frozenset(
+    {EDIT_OP_BULK_APPROVE, EDIT_OP_BULK_REOPEN, EDIT_OP_BULK_REAPPROVE}
+)
+# Ops that require a decision-store reconcile + bulk presentation refresh once
+# the edit finishes on the GUI thread (session idle). CREATE_DRAFT rebinds the
+# store to a new WriterLock holder; UNDO/REDO can resurrect/retarget staging.
+_BULK_POST_EDIT_OPS = frozenset(
+    {
+        EDIT_OP_CREATE_DRAFT,
+        EDIT_OP_UNDO,
+        EDIT_OP_REDO,
+        EDIT_OP_BULK_APPROVE,
+        EDIT_OP_BULK_REOPEN,
+        EDIT_OP_BULK_REAPPROVE,
+    }
+)
+
+# Classified bulk-operation outcome kinds surfaced to the page dialogs.
+BULK_OUTCOME_SUCCESS = "success"
+BULK_OUTCOME_FAILURE = "failure"
+BULK_OUTCOME_SIDECAR_FAILURE = "sidecar_failure"
+BULK_OUTCOME_UNCERTAIN = "uncertain"
+BULK_OUTCOME_UNCHANGED_NOOP = "unchanged_noop"
+BULK_OUTCOME_CONFLICT = "conflict"
 
 GALLERY_EDIT_REQUIRES_DRAFT_MESSAGE = (
     "Gallery review actions require an explicitly selected reviewer and an open "
@@ -216,6 +257,10 @@ class EditSnapshot:
     selected_bout_id: str | None
     n_reviewed_bouts: int | None
     run_stage: str
+    # Sprint 3 bulk whole-label outcome collected off the GUI thread.
+    bulk_operation_result: Any = None
+    bulk_outcome_kind: str | None = None
+    bulk_outcome_message: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,6 +368,7 @@ class PublishPreview:
     blockers: tuple[str, ...]
     warnings: tuple[str, ...]
     eligible: bool
+    pending_bulk_warnings: tuple[str, ...] = ()
 
 
 @dataclass(slots=True)
@@ -436,6 +482,20 @@ class BehavioralReviewUiState:
     bulk_empty_reason: str | None = None
     bulk_video_available: bool = False
     bulk_generation: int = 0
+    # Sprint 3 Interactive Bulk Review (editable pending decisions + whole-label
+    # approve/reopen/reapprove). The decision store is only opened for a writable
+    # draft context; inspection never creates a draft or writable store.
+    bulk_decision_store: BulkDecisionStore | None = None
+    bulk_label_presentation: BulkLabelPresentationState | None = None
+    bulk_presentation_filter: str = BULK_PRESENTATION_FILTER_ALL
+    bulk_editing_available: bool = False
+    bulk_editing_unavailable_reason: str | None = None
+    bulk_reconciliation_report: dict[str, Any] | None = None
+    bulk_last_operation_result: Any = None
+    bulk_operation_busy: bool = False
+    bulk_outcome_message: str | None = None
+    bulk_outcome_kind: str | None = None
+    bulk_decision_generation: int = 0
 
 
 class BehavioralReviewController:
@@ -459,6 +519,12 @@ class BehavioralReviewController:
         self._pending_edit: _PendingEdit | None = None
         # Shared MainWindow workspace discovery root (publish provenance gate).
         self._workspace_discovery_root: Path | None = None
+        # Set when a decision-store reconcile is owed on the next bulk refresh
+        # (e.g. after undo/redo/draft-resume). Consumed by refresh_bulk_gallery.
+        self._bulk_pending_reconcile: bool = False
+        # Unfiltered gallery presentation; the display-only presentation filter is
+        # always derived from this so marks never permanently shrink the view.
+        self._bulk_full_presentation: BulkGalleryPresentation | None = None
 
     def set_workspace_discovery_root(self, root: Path | str | None) -> None:
         """Mirror the shell analysis target for publish/source mismatch checks."""
@@ -829,6 +895,16 @@ class BehavioralReviewController:
             f"Opened {snapshot.view_source} · {snapshot.package_run_id} · "
             f"{snapshot.n_dense} dense · {snapshot.n_bouts} bouts"
         )
+        # Sprint 3: a resumed writable draft owes a decision-store reconcile.
+        # Never create a draft here; only bind/reconcile when writable context
+        # is ready. The refresh is lazy unless the bulk workspace is active.
+        if self._bulk_writable_context_ready():
+            self._bulk_pending_reconcile = True
+            if self.state.view_mode == VIEW_MODE_BULK:
+                try:
+                    self.refresh_bulk_gallery()
+                except BehavioralReviewUiError as exc:
+                    self.state.bulk_outcome_message = str(exc)
         return True
 
     def fail_open(self, identity: OpenSourceIdentity, message: str) -> bool:
@@ -1581,12 +1657,137 @@ class BehavioralReviewController:
         elif op == EDIT_OP_UNDO:
             session.undo()
             stage = "Undo applied"
+            # Reconcile editable staging on the worker thread (owns the session)
+            # before building the snapshot so the GUI thread never races it.
+            self._reconcile_bulk_in_worker()
         elif op == EDIT_OP_REDO:
             session.redo()
             stage = "Redo applied"
+            self._reconcile_bulk_in_worker()
+        elif op in _BULK_EDIT_OPS:
+            return self._run_bulk_label_op(identity, op, kwargs)
         else:
             raise BehavioralReviewUiError(f"Unknown edit operation: {op!r}")
         return self._build_edit_snapshot(identity, run_stage=stage)
+
+    def _reconcile_bulk_in_worker(self) -> None:
+        """Reconcile the bound decision store in-worker (single-threaded session).
+
+        Only runs when the current store still matches the live draft lock holder;
+        re-binding to a new holder stays on the GUI thread via ensure/discard.
+        """
+
+        session = self.state.editing_session
+        store = self.state.bulk_decision_store
+        inventory = self.state.bulk_inventory
+        if (
+            session is None
+            or session.draft is None
+            or store is None
+            or not store.writable
+            or inventory is None
+        ):
+            return
+        lock = session.draft.lock
+        if not lock.is_held or store.authorized_holder_id != lock.holder_id:
+            return
+        try:
+            report = reconcile_bulk_decisions_after_cursor_move(
+                session, store, inventory
+            )
+        except (BulkApprovalError, BulkDecisionError, EditingError):
+            return
+        self.state.bulk_reconciliation_report = report
+        # Presentation refresh is owed on the GUI thread; signal it.
+        self._bulk_pending_reconcile = True
+
+    def _run_bulk_label_op(
+        self, identity: EditRequestIdentity, op: str, kwargs: Mapping[str, Any]
+    ) -> EditSnapshot:
+        """Dispatch a whole-label approve/reopen/reapprove on the worker thread."""
+
+        session = self.state.editing_session
+        assert session is not None
+        store = self.state.bulk_decision_store
+        inventory = self.state.bulk_inventory
+        if store is None or inventory is None:
+            raise BehavioralReviewUiError(
+                "A writable decision store and inventory are required for bulk "
+                "label operations."
+            )
+        behavior = str(kwargs["behavior_name"])
+        if op == EDIT_OP_BULK_APPROVE:
+            result = session.approve_bulk_label(
+                store, inventory, behavior_name=behavior
+            )
+        elif op == EDIT_OP_BULK_REAPPROVE:
+            result = session.reapprove_bulk_label(
+                store, inventory, behavior_name=behavior
+            )
+        else:  # EDIT_OP_BULK_REOPEN
+            result = session.reopen_bulk_label(
+                store, inventory, behavior_name=behavior
+            )
+        kind, message = self._classify_bulk_outcome(op, result)
+        stage = f"Bulk {behavior!r}: {message}"
+        return self._build_edit_snapshot(
+            identity,
+            run_stage=stage,
+            bulk_operation_result=result,
+            bulk_outcome_kind=kind,
+            bulk_outcome_message=message,
+        )
+
+    @staticmethod
+    def _classify_bulk_outcome(op: str, result: Any) -> tuple[str, str]:
+        """Classify a bulk op result into (outcome_kind, human message)."""
+
+        ok = bool(getattr(result, "ok", False))
+        validation_error = getattr(result, "validation_error", None)
+        if op == EDIT_OP_BULK_REOPEN:
+            # Reopen is sidecar-only staging; ``ok`` means staging succeeded.
+            if ok:
+                already = bool(getattr(result, "already_reopened", False))
+                return (
+                    BULK_OUTCOME_SUCCESS,
+                    "already reopened for editing"
+                    if already
+                    else "reopened for editing",
+                )
+            return BULK_OUTCOME_FAILURE, str(
+                validation_error or "reopen failed"
+            )
+
+        conflicts = tuple(getattr(result, "conflicts", ()) or ())
+        scientifically_committed = bool(
+            getattr(result, "scientifically_committed", False)
+        )
+        sidecar_reconciled = bool(getattr(result, "sidecar_reconciled", False))
+        sidecar_error = getattr(result, "sidecar_error", None)
+        operation_kind = getattr(result, "operation_kind", None)
+
+        if conflicts:
+            return (
+                BULK_OUTCOME_CONFLICT,
+                f"blocked by {len(conflicts)} validity conflict(s)",
+            )
+        if operation_kind == "unchanged_noop" and ok:
+            return BULK_OUTCOME_UNCHANGED_NOOP, "no scientific change (no-op)"
+        if scientifically_committed:
+            if ok and sidecar_reconciled and not sidecar_error:
+                return BULK_OUTCOME_SUCCESS, "approval committed"
+            # Science is durable but a post-commit/sidecar step failed.
+            return (
+                BULK_OUTCOME_SIDECAR_FAILURE,
+                str(
+                    sidecar_error
+                    or validation_error
+                    or "approval committed; sidecar reconciliation failed"
+                ),
+            )
+        if validation_error and "uncertain" in str(validation_error).lower():
+            return BULK_OUTCOME_UNCERTAIN, str(validation_error)
+        return BULK_OUTCOME_FAILURE, str(validation_error or "bulk operation failed")
 
     def apply_edit_snapshot(self, snapshot: EditSnapshot) -> bool:
         """Apply a committed edit result. Never rolls back journal commits."""
@@ -1631,7 +1832,39 @@ class BehavioralReviewController:
         # Refresh gallery views from the already-projected working state (worker
         # thread performed journal apply / projection; GUI only rebuilds cards).
         self.refresh_gallery_after_mutation()
+        # Sprint 3: apply bulk outcome + reconcile/refresh now the session is idle
+        # on the GUI thread (undo/redo/create_draft/bulk ops).
+        self._apply_bulk_edit_outcome(snapshot)
         return True
+
+    def _apply_bulk_edit_outcome(self, snapshot: EditSnapshot) -> None:
+        """Record bulk outcome + reconcile/refresh after a durable edit finishes."""
+
+        op = snapshot.identity.op
+        if snapshot.bulk_operation_result is not None:
+            self.state.bulk_last_operation_result = snapshot.bulk_operation_result
+        if snapshot.bulk_outcome_kind is not None:
+            self.state.bulk_outcome_kind = snapshot.bulk_outcome_kind
+            self.state.bulk_outcome_message = snapshot.bulk_outcome_message
+        if op not in _BULK_POST_EDIT_OPS or self.state.editing_session is None:
+            return
+        if op == EDIT_OP_CREATE_DRAFT:
+            # A new draft rebinds the WriterLock holder; drop any stale store.
+            self.discard_bulk_decision_store()
+        # A reconcile + editable presentation refresh is owed on the GUI thread.
+        self._bulk_pending_reconcile = True
+        engaged = (
+            self.state.view_mode == VIEW_MODE_BULK
+            or self.state.bulk_decision_store is not None
+            or self.state.bulk_inventory is not None
+        )
+        if not engaged:
+            return
+        try:
+            self.refresh_bulk_gallery()
+        except BehavioralReviewUiError as exc:
+            # Never fail the (already durable) edit apply over a view refresh.
+            self.state.bulk_outcome_message = str(exc)
 
     def fail_edit(self, identity: EditRequestIdentity, message: str) -> bool:
         """Record a pre-commit or worker failure without inventing a rollback."""
@@ -1687,9 +1920,27 @@ class BehavioralReviewController:
             blockers=tuple(report.blockers),
             warnings=tuple(report.warnings),
             eligible=not report.blockers,
+            pending_bulk_warnings=self._pending_bulk_publish_warnings(),
         )
         self.state.last_publish_preview = preview
         return preview
+
+    def _pending_bulk_publish_warnings(self) -> tuple[str, ...]:
+        """Warn when labels have un-applied pending marks / reopened staging.
+
+        Distinguishes pending (not scientifically applied) from applied approvals;
+        a writable store is bound first so disk-only pending staging is visible.
+        """
+
+        inventory = self.ensure_bulk_inventory()
+        if inventory is None:
+            return ()
+        store = self.ensure_bulk_decision_store()
+        try:
+            return summarize_pending_bulk_decisions_for_publish(store, inventory)
+        except (BulkApprovalError, BulkDecisionError, InspectionError) as exc:
+            self.state.bulk_outcome_message = str(exc)
+            return ()
 
     def begin_publish(self) -> PublishRequestIdentity:
         self._assert_no_active_mutation("publish")
@@ -2468,8 +2719,18 @@ class BehavioralReviewController:
             )
         return inventory
 
-    def refresh_bulk_gallery(self) -> BulkGalleryPresentation | None:
-        """Rebuild the read-only bulk label gallery presentation."""
+    def refresh_bulk_gallery(
+        self, *, reconcile: bool = True
+    ) -> BulkGalleryPresentation | None:
+        """Rebuild the bulk label gallery + Sprint 3 editable presentation.
+
+        Builds the (read-only) animated gallery as before, then — when a writable
+        draft context is available — opens/binds the decision store (never
+        creating a draft), reconciles pending sidecar staging when the store is
+        freshly (re)opened or a reconcile is owed, refreshes the editable
+        per-label presentation, and finally applies the display-only presentation
+        filter without regenerating the immutable inventory.
+        """
 
         session = self.state.editing_session
         if session is None:
@@ -2498,6 +2759,7 @@ class BehavioralReviewController:
             raise BehavioralReviewUiError(str(exc)) from exc
 
         self.state.bulk_presentation = presentation
+        self._bulk_full_presentation = presentation
         self.state.bulk_behavior_name = presentation.behavior_name
         if not self.state.bulk_video_available and presentation.empty_reason is None:
             self.state.bulk_empty_reason = "missing_prepared_video"
@@ -2520,7 +2782,20 @@ class BehavioralReviewController:
             self._ensure_gallery_scheduler(index)
         else:
             self._close_gallery_scheduler()
-        return presentation
+
+        # Sprint 3: bind/refresh the writable decision store without creating a
+        # draft; reconcile once per (re)open or when a reconcile is owed.
+        prev_store = self.state.bulk_decision_store
+        store = self.ensure_bulk_decision_store()
+        reopened = store is not None and store is not prev_store
+        if store is not None and reconcile and (reopened or self._bulk_pending_reconcile):
+            self.reconcile_bulk_decisions(force_refresh_presentation=False)
+        self._bulk_pending_reconcile = False
+        # Editable per-label projection (checkbox/aggregates/command state).
+        self.refresh_bulk_label_presentation()
+        # Display-only presentation filter (never regenerates the inventory).
+        self._apply_bulk_presentation_filter()
+        return self.state.bulk_presentation
 
     def set_bulk_behavior(self, behavior_name: str | None) -> BulkGalleryPresentation | None:
         self.state.bulk_behavior_name = (
@@ -2585,21 +2860,480 @@ class BehavioralReviewController:
     def set_bulk_expanded_card(self, card_id: str | None) -> None:
         self.state.bulk_expanded_card_id = str(card_id) if card_id else None
 
+    def set_bulk_presentation_filter(
+        self, presentation_filter: str
+    ) -> BulkGalleryPresentation | None:
+        """Set the display-only presentation filter and re-apply it."""
+
+        try:
+            self.state.bulk_presentation_filter = normalize_bulk_presentation_filter(
+                presentation_filter
+            )
+        except InspectionError as exc:
+            raise BehavioralReviewUiError(str(exc)) from exc
+        if self.state.view_mode == VIEW_MODE_BULK:
+            return self.refresh_bulk_gallery()
+        return self.state.bulk_presentation
+
     def bulk_scheduler_stats(self) -> dict[str, Any]:
         scheduler = self.state.gallery_preview_scheduler
         if scheduler is None:
             return {}
         return dict(scheduler.stats())
 
+    # --- Sprint 3: decision-store lifecycle ---------------------------------
+
+    def _bulk_writable_context_ready(self) -> bool:
+        """True only for an active editing session with a held-lock open draft."""
+
+        session = self.state.editing_session
+        if session is None:
+            return False
+        if not self.state.editing_active or not self.state.draft_open:
+            return False
+        draft = session.draft
+        if draft is None:
+            return False
+        lock = draft.lock
+        return bool(lock.is_held and lock.holder_id)
+
+    def _bulk_editing_unavailable_reason(self) -> str | None:
+        """Human reason why bulk editing is unavailable, else None when writable."""
+
+        session = self.state.editing_session
+        if session is None:
+            return "Open an eligible S9 package to review bulk labels."
+        if self.state.inspected_published_only:
+            return (
+                "Published reviewed runs are inspection-only. Create a new working "
+                "draft from the parent automated package to edit bulk labels."
+            )
+        if not self.state.editing_active:
+            return "Enter editing mode to approve or reopen bulk labels."
+        if not self.state.draft_open or session.draft is None:
+            return (
+                "Open a working draft to edit bulk decisions. Inspecting the gallery "
+                "never creates a draft."
+            )
+        draft = session.draft
+        lock = draft.lock
+        if not lock.is_held or not lock.holder_id:
+            return (
+                "The working-draft writer lock is not held; bulk review is read-only."
+            )
+        if (
+            self.state.edit_running
+            or self.state.publish_running
+            or self.state.bulk_operation_busy
+        ):
+            return "Another operation is in progress; bulk editing is paused."
+        return None
+
+    def ensure_bulk_decision_store(
+        self, *, force: bool = False
+    ) -> BulkDecisionStore | None:
+        """Open/bind the writable decision store for the current draft context.
+
+        Never creates a draft and never silently acquires a lock. When there is
+        no writable draft context the store stays ``None`` (inspection remains
+        read-only). Discards + reopens when the bound inventory identity or the
+        authorizing WriterLock acquisition no longer matches.
+        """
+
+        if not self._bulk_writable_context_ready():
+            if self.state.bulk_decision_store is not None:
+                self.discard_bulk_decision_store()
+            return None
+        inventory = self.ensure_bulk_inventory()
+        if inventory is None:
+            if self.state.bulk_decision_store is not None:
+                self.discard_bulk_decision_store()
+            return None
+        session = self.state.editing_session
+        assert session is not None and session.draft is not None
+        draft = session.draft
+        existing = self.state.bulk_decision_store
+        if force and existing is not None:
+            self.discard_bulk_decision_store()
+            existing = None
+        if existing is not None:
+            if self._bulk_store_matches(existing, inventory=inventory, draft=draft):
+                return existing
+            # Inventory identity or lock holder diverged — never reuse silently.
+            self.discard_bulk_decision_store()
+        try:
+            store = BulkDecisionStore.open_for_draft(
+                draft, inventory, writable=True
+            )
+        except (BulkDecisionError, BulkApprovalError, EditingError) as exc:
+            self.state.bulk_decision_store = None
+            self.state.bulk_outcome_message = str(exc)
+            self.state.bulk_outcome_kind = BULK_OUTCOME_FAILURE
+            return None
+        self.state.bulk_decision_store = store
+        return store
+
+    def _bulk_store_matches(
+        self,
+        store: BulkDecisionStore,
+        *,
+        inventory: BulkTaskInventory,
+        draft: Any,
+    ) -> bool:
+        """True when ``store`` is still bound to this inventory + lock holder."""
+
+        if not store.writable:
+            return False
+        if store.inventory is inventory:
+            inventory_ok = True
+        else:
+            inventory_ok = (
+                store.inventory.package_run_id == inventory.package_run_id
+                and tuple(t.task_id.encode() for t in store.inventory.tasks)
+                == tuple(t.task_id.encode() for t in inventory.tasks)
+            )
+        lock = draft.lock
+        holder_ok = bool(
+            lock.is_held
+            and lock.holder_id is not None
+            and store.authorized_holder_id == lock.holder_id
+        )
+        return inventory_ok and holder_ok
+
+    def discard_bulk_decision_store(self) -> None:
+        """Drop the decision store + its editable presentation-derived fields."""
+
+        self.state.bulk_decision_store = None
+        self.state.bulk_label_presentation = None
+        self.state.bulk_reconciliation_report = None
+        self.state.bulk_editing_available = False
+        self.state.bulk_editing_unavailable_reason = (
+            self._bulk_editing_unavailable_reason()
+        )
+
+    def reconcile_bulk_decisions(
+        self, *, force_refresh_presentation: bool = True
+    ) -> dict[str, Any] | None:
+        """Deterministically reconcile pending sidecar staging after cursor moves."""
+
+        session = self.state.editing_session
+        store = self.state.bulk_decision_store
+        inventory = self.state.bulk_inventory
+        if (
+            session is None
+            or session.draft is None
+            or store is None
+            or not store.writable
+            or inventory is None
+        ):
+            return None
+        try:
+            report = reconcile_bulk_decisions_after_cursor_move(
+                session, store, inventory
+            )
+        except (BulkApprovalError, BulkDecisionError, EditingError) as exc:
+            self.state.bulk_outcome_message = str(exc)
+            self.state.bulk_outcome_kind = BULK_OUTCOME_FAILURE
+            return None
+        self.state.bulk_reconciliation_report = report
+        if force_refresh_presentation:
+            self.refresh_bulk_label_presentation()
+        return report
+
+    def refresh_bulk_label_presentation(self) -> BulkLabelPresentationState | None:
+        """Project the editable per-label presentation from accepted Core inputs."""
+
+        inventory = self.state.bulk_inventory
+        behavior = self.state.bulk_behavior_name
+        store = self.state.bulk_decision_store
+        session = self.state.editing_session
+        reason = self._bulk_editing_unavailable_reason()
+        editing_available = reason is None and store is not None and store.writable
+        if inventory is None or behavior is None:
+            self.state.bulk_label_presentation = None
+            self.state.bulk_editing_available = bool(editing_available)
+            self.state.bulk_editing_unavailable_reason = reason
+            return None
+        review_state = None
+        if session is not None and store is not None:
+            try:
+                review_state = inspect_bulk_label_review_state(
+                    session, store, inventory, behavior_name=behavior
+                )
+            except (BulkApprovalError, BulkDecisionError, EditingError) as exc:
+                review_state = None
+                self.state.bulk_outcome_message = str(exc)
+                self.state.bulk_outcome_kind = BULK_OUTCOME_FAILURE
+        try:
+            presentation = build_bulk_label_presentation_state(
+                inventory=inventory,
+                behavior_name=behavior,
+                store=store,
+                review_state=review_state,
+                editing_available=editing_available,
+                editing_unavailable_reason=reason,
+                reconciliation_label_report=self.state.bulk_reconciliation_report,
+            )
+        except (InspectionError, BulkApprovalError, BulkDecisionError) as exc:
+            self.state.bulk_label_presentation = None
+            self.state.bulk_editing_available = bool(editing_available)
+            self.state.bulk_editing_unavailable_reason = reason
+            self.state.bulk_outcome_message = str(exc)
+            self.state.bulk_outcome_kind = BULK_OUTCOME_FAILURE
+            return None
+        self.state.bulk_label_presentation = presentation
+        self.state.bulk_editing_available = presentation.editing_available
+        self.state.bulk_editing_unavailable_reason = (
+            presentation.editing_unavailable_reason
+        )
+        return presentation
+
+    def _apply_bulk_presentation_filter(self) -> None:
+        """Replace the gallery presentation with a filtered view (display only).
+
+        ``BulkGalleryPresentation`` / ``GalleryIndex`` are frozen, so a filtered
+        copy is reconstructed with aligned bindings + gallery cards and updated
+        counts. The immutable inventory and whole-label aggregates are untouched.
+        """
+
+        full = self._bulk_full_presentation
+        if full is None:
+            return
+        label_presentation = self.state.bulk_label_presentation
+        pf = self.state.bulk_presentation_filter
+        if pf == BULK_PRESENTATION_FILTER_ALL or label_presentation is None:
+            self.state.bulk_presentation = full
+            return
+        filtered_bindings = filter_bindings_by_presentation(
+            bindings=full.bindings,
+            card_states=label_presentation.card_states,
+            presentation_filter=pf,
+        )
+        kept = {b.card_id for b in filtered_bindings}
+        index = full.gallery_index
+        new_index = index
+        if index is not None:
+            kept_cards = tuple(c for c in index.cards if c.card_id in kept)
+            new_groups = tuple(
+                replace(
+                    group,
+                    cards=tuple(c for c in group.cards if c.card_id in kept),
+                    n_cards=sum(1 for c in group.cards if c.card_id in kept),
+                )
+                for group in index.groups
+            )
+            new_index = replace(
+                index,
+                cards=kept_cards,
+                n_cards=len(kept_cards),
+                groups=new_groups,
+                n_groups=sum(1 for g in new_groups if g.n_cards > 0),
+            )
+        self.state.bulk_presentation = replace(
+            full,
+            bindings=filtered_bindings,
+            displayed_task_count=len(filtered_bindings),
+            gallery_index=new_index,
+        )
+
+    # --- Sprint 3: interactive mark / restore (GUI thread, synchronous) ------
+
+    def mark_bulk_task_rejected(self, task_id_encoded: str) -> bool:
+        """Mark one bulk task as a pending rejection (false positive)."""
+
+        return self._set_bulk_task_marked(task_id_encoded, marked=True)
+
+    def restore_bulk_task(self, task_id_encoded: str) -> bool:
+        """Clear a pending rejection mark on one bulk task."""
+
+        return self._set_bulk_task_marked(task_id_encoded, marked=False)
+
+    def set_bulk_task_marked(self, task_id_encoded: str, marked: bool) -> bool:
+        """Set (or clear) a pending rejection mark on one bulk task."""
+
+        return self._set_bulk_task_marked(task_id_encoded, marked=bool(marked))
+
+    def _set_bulk_task_marked(self, task_id_encoded: str, *, marked: bool) -> bool:
+        if (
+            self.state.edit_running
+            or self.state.publish_running
+            or self.state.bulk_operation_busy
+        ):
+            raise BehavioralReviewUiError(
+                "Cannot change bulk marks while another operation is in progress."
+            )
+        store = self.ensure_bulk_decision_store()
+        if store is None or not store.writable:
+            raise BehavioralReviewUiError(
+                self._bulk_editing_unavailable_reason()
+                or "Bulk editing is not available."
+            )
+        try:
+            if marked:
+                changed = store.mark_rejected(str(task_id_encoded))
+            else:
+                changed = store.restore(str(task_id_encoded))
+        except BulkDecisionError as exc:
+            # Store rolls back in-memory on a persist failure; never claim saved.
+            self.refresh_bulk_label_presentation()
+            raise BehavioralReviewUiError(str(exc)) from exc
+        except OSError as exc:  # pragma: no cover - durable write fault
+            self.refresh_bulk_label_presentation()
+            raise BehavioralReviewUiError(
+                f"Failed to persist bulk decision: {exc}"
+            ) from exc
+        if changed:
+            self.state.bulk_decision_generation += 1
+        # Avoid a full gallery rebuild: refresh only the editable projection.
+        self.refresh_bulk_label_presentation()
+        self._apply_bulk_presentation_filter()
+        return bool(changed)
+
+    # --- Sprint 3: approval confirmation data (pure, for page dialogs) -------
+
+    def build_bulk_approve_confirmation(
+        self, behavior_name: str | None = None
+    ) -> dict[str, Any]:
+        """Pure confirmation data for a whole-label first Approve.
+
+        Approval scope is always the complete label inventory (both focal
+        directions), never a filtered/visible subset; ``includes_hidden_statement``
+        is True when the current presentation filter hides part of the label.
+        """
+
+        behavior = str(behavior_name or self.state.bulk_behavior_name or "")
+        store = self.ensure_bulk_decision_store()
+        inventory = self.state.bulk_inventory
+        n_tasks = 0
+        n_remove = 0
+        if inventory is not None and behavior:
+            n_tasks = len(inventory.by_label(behavior))
+            if store is not None:
+                n_remove = len(store.marked_task_ids(behavior))
+        return {
+            "behavior": behavior,
+            "n_tasks": int(n_tasks),
+            "n_remove": int(n_remove),
+            "n_retain": int(n_tasks - n_remove),
+            "includes_hidden_statement": bool(
+                self.state.bulk_presentation_filter != BULK_PRESENTATION_FILTER_ALL
+            ),
+        }
+
+    def build_bulk_reapprove_confirmation(
+        self, behavior_name: str | None = None
+    ) -> dict[str, Any]:
+        """Pure confirmation data for a whole-label Reapprove (compensating edit)."""
+
+        behavior = str(behavior_name or self.state.bulk_behavior_name or "")
+        presentation = self.refresh_bulk_label_presentation()
+        inventory = self.state.bulk_inventory
+        n_tasks = (
+            len(inventory.by_label(behavior))
+            if inventory is not None and behavior
+            else 0
+        )
+        restorations = 0
+        newly_removed = 0
+        final_remove = 0
+        if presentation is not None and presentation.behavior_name == behavior:
+            agg = presentation.aggregates
+            restorations = int(agg.pending_restoration_count)
+            newly_removed = int(agg.pending_new_removal_count)
+            final_remove = int(agg.pending_rejected_count)
+        return {
+            "behavior": behavior,
+            "n_tasks": int(n_tasks),
+            "restorations": int(restorations),
+            "newly_removed": int(newly_removed),
+            "final_n_remove": int(final_remove),
+            "final_n_retain": int(n_tasks - final_remove),
+            "includes_hidden_statement": bool(
+                self.state.bulk_presentation_filter != BULK_PRESENTATION_FILTER_ALL
+            ),
+        }
+
+    # --- Sprint 3: whole-label scientific operations (edit worker) -----------
+
+    def begin_bulk_approve_label(
+        self, behavior_name: str | None = None
+    ) -> EditRequestIdentity:
+        """Queue a whole-label first Approve across the complete inventory."""
+
+        behavior = self._bulk_behavior_for_op(behavior_name)
+        identity = self._begin_edit(
+            EDIT_OP_BULK_APPROVE,
+            {"behavior_name": behavior},
+            stage=f"Approving bulk label {behavior!r}…",
+            require_writable=True,
+        )
+        self.state.bulk_operation_busy = True
+        return identity
+
+    def begin_bulk_reopen_label(
+        self, behavior_name: str | None = None
+    ) -> EditRequestIdentity:
+        """Queue a whole-label Reopen (sidecar-only editable staging)."""
+
+        behavior = self._bulk_behavior_for_op(behavior_name)
+        identity = self._begin_edit(
+            EDIT_OP_BULK_REOPEN,
+            {"behavior_name": behavior},
+            stage=f"Reopening bulk label {behavior!r} for editing…",
+            require_writable=True,
+        )
+        self.state.bulk_operation_busy = True
+        return identity
+
+    def begin_bulk_reapprove_label(
+        self, behavior_name: str | None = None
+    ) -> EditRequestIdentity:
+        """Queue a whole-label Reapprove (compensating scientific changes)."""
+
+        behavior = self._bulk_behavior_for_op(behavior_name)
+        identity = self._begin_edit(
+            EDIT_OP_BULK_REAPPROVE,
+            {"behavior_name": behavior},
+            stage=f"Reapproving bulk label {behavior!r}…",
+            require_writable=True,
+        )
+        self.state.bulk_operation_busy = True
+        return identity
+
+    def _bulk_behavior_for_op(self, behavior_name: str | None) -> str:
+        behavior = str(behavior_name or self.state.bulk_behavior_name or "").strip()
+        if not behavior:
+            raise BehavioralReviewUiError("Select a bulk label before approving.")
+        if self.state.bulk_operation_busy:
+            raise BehavioralReviewUiError(
+                "A bulk label operation is already in progress."
+            )
+        # Ensure a writable store exists before queuing the worker op.
+        if self.ensure_bulk_decision_store() is None:
+            raise BehavioralReviewUiError(
+                self._bulk_editing_unavailable_reason()
+                or "Bulk editing is not available."
+            )
+        return behavior
+
     def _clear_bulk_gallery_state(self) -> None:
+        self.discard_bulk_decision_store()
         self.state.bulk_inventory = None
         self.state.bulk_presentation = None
+        self._bulk_full_presentation = None
         self.state.bulk_behavior_name = None
         self.state.bulk_selected_card_id = None
         self.state.bulk_expanded_card_id = None
         self.state.bulk_hovered_card_id = None
         self.state.bulk_empty_reason = None
         self.state.bulk_video_available = False
+        self.state.bulk_presentation_filter = BULK_PRESENTATION_FILTER_ALL
+        self.state.bulk_reconciliation_report = None
+        self.state.bulk_last_operation_result = None
+        self.state.bulk_outcome_message = None
+        self.state.bulk_outcome_kind = None
+        self.state.bulk_operation_busy = False
+        self._bulk_pending_reconcile = False
 
     def _close_gallery_scheduler(self) -> None:
         scheduler = self.state.gallery_preview_scheduler
@@ -2763,7 +3497,13 @@ class BehavioralReviewController:
         return identity
 
     def _build_edit_snapshot(
-        self, identity: EditRequestIdentity, *, run_stage: str
+        self,
+        identity: EditRequestIdentity,
+        *,
+        run_stage: str,
+        bulk_operation_result: Any = None,
+        bulk_outcome_kind: str | None = None,
+        bulk_outcome_message: str | None = None,
     ) -> EditSnapshot:
         session = self.state.editing_session
         assert session is not None
@@ -2807,6 +3547,9 @@ class BehavioralReviewController:
                 else None
             ),
             run_stage=run_stage,
+            bulk_operation_result=bulk_operation_result,
+            bulk_outcome_kind=bulk_outcome_kind,
+            bulk_outcome_message=bulk_outcome_message,
         )
 
     def _edit_identity_matches_current_view(self, identity: EditRequestIdentity) -> bool:
@@ -2827,6 +3570,7 @@ class BehavioralReviewController:
     def _finish_edit_request(self, *, success_stage: str | None) -> None:
         del success_stage
         self.state.edit_running = False
+        self.state.bulk_operation_busy = False
         self.state.task_running = bool(
             self.state.publish_running
             or self.state.open_running
@@ -2845,6 +3589,7 @@ class BehavioralReviewController:
         ):
             self.state.active_edit_identity = None
             self.state.edit_running = False
+            self.state.bulk_operation_busy = False
             self.state.task_running = bool(
                 self.state.publish_running
                 or self.state.open_running

@@ -1,0 +1,37 @@
+{
+  "note": "Local-temp decision-store persistence + presentation rebuild only. No Qt widget construction. NAS not measured. Synthetic eligibility patch disclosed for disposable mini fixtures. Separate Qt card/UI refresh timings are in _bulk_review_sprint3_gui_smoke_evidence.json (mark_ui_refresh_ms). Event-loop responsiveness during delayed async approve is covered by tests/ui/test_bulk_review_sprint3_async.py Gate barriers (not wall-clock sleeps).",
+  "rows": [
+    {
+      "n_tasks": 20,
+      "mark_persist_ms": 11.304,
+      "restore_persist_ms": 2.219,
+      "presentation_rebuild_ms": 0.177,
+      "storage": "local_temp",
+      "nas_measured": false
+    },
+    {
+      "n_tasks": 100,
+      "mark_persist_ms": 9.8,
+      "restore_persist_ms": 1.836,
+      "presentation_rebuild_ms": 0.561,
+      "storage": "local_temp",
+      "nas_measured": false
+    },
+    {
+      "n_tasks": 500,
+      "mark_persist_ms": 7.635,
+      "restore_persist_ms": 1.587,
+      "presentation_rebuild_ms": 2.409,
+      "storage": "local_temp",
+      "nas_measured": false
+    },
+    {
+      "n_tasks": 1000,
+      "mark_persist_ms": 7.994,
+      "restore_persist_ms": 1.694,
+      "presentation_rebuild_ms": 4.794,
+      "storage": "local_temp",
+      "nas_measured": false
+    }
+  ]
+}

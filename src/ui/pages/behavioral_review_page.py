@@ -40,6 +40,10 @@ from behavioral_review import (
     BULK_GALLERY_SORT_DURATION_ASC,
     BULK_GALLERY_SORT_DURATION_DESC,
     BULK_GALLERY_SORT_TIME,
+    BULK_PRESENTATION_FILTER_ALL,
+    BULK_PRESENTATION_FILTER_CONFLICTING,
+    BULK_PRESENTATION_FILTER_MARKED,
+    BULK_PRESENTATION_FILTER_RETAINED,
     CHANNEL_CONTACT,
     CHANNEL_EXCLUSIVE,
     CHANNEL_SIDE_BY_SIDE,
@@ -58,9 +62,24 @@ from behavioral_review import (
     EditingError,
     ReviewedPublicationResult,
     display_label_for_behavior,
+    parse_bulk_gallery_card_id,
+)
+from behavioral_review.bulk_interactive import (
+    BULK_APPROVAL_COMMAND_APPROVE,
+    BULK_APPROVAL_COMMAND_REAPPROVE,
+    BULK_APPROVAL_COMMAND_REOPEN,
 )
 from behavioral_review.contracts import REVIEW_TARGET_FPS
 from ui.controllers.behavioral_review_controller import (
+    BULK_OUTCOME_CONFLICT,
+    BULK_OUTCOME_FAILURE,
+    BULK_OUTCOME_SIDECAR_FAILURE,
+    BULK_OUTCOME_SUCCESS,
+    BULK_OUTCOME_UNCERTAIN,
+    BULK_OUTCOME_UNCHANGED_NOOP,
+    EDIT_OP_BULK_APPROVE,
+    EDIT_OP_BULK_REAPPROVE,
+    EDIT_OP_BULK_REOPEN,
     GALLERY_EDIT_REQUIRES_DRAFT_MESSAGE,
     VIEW_MODE_BULK,
     VIEW_MODE_GALLERY,
@@ -174,6 +193,9 @@ class BehavioralReviewPage(QWidget):
         self._gallery_preview_timer.timeout.connect(self._on_gallery_preview_tick)
         self._gallery_surface_closed = False
         self._bulk_expanded_dialog: BulkExpandedPreviewDialog | None = None
+        self._last_bulk_generation: int | None = None
+        self._last_bulk_decision_generation: int | None = None
+        self._bulk_outcome_shown_token: str | None = None
         self.refresh_from_state()
 
     def closeEvent(self, event) -> None:  # noqa: N802
@@ -594,7 +616,7 @@ class BehavioralReviewPage(QWidget):
         gallery_layout.addWidget(self.gallery_view, 1)
 
         bulk_group = QGroupBox(
-            "Bulk Review gallery (immutable automated inventory; read-only)"
+            "Bulk Review gallery (immutable inventory; pending marks + whole-label approve)"
         )
         bulk_layout = QVBoxLayout(bulk_group)
         bulk_controls = QHBoxLayout()
@@ -622,6 +644,22 @@ class BehavioralReviewPage(QWidget):
             "Approximate card columns (narrow windows may wrap)."
         )
         self.bulk_density_spin.valueChanged.connect(self._bulk_density_changed)
+        self.bulk_presentation_filter_combo = QComboBox()
+        self.bulk_presentation_filter_combo.addItem(
+            "All tasks", BULK_PRESENTATION_FILTER_ALL
+        )
+        self.bulk_presentation_filter_combo.addItem(
+            "Retained candidates", BULK_PRESENTATION_FILTER_RETAINED
+        )
+        self.bulk_presentation_filter_combo.addItem(
+            "Marked false positives", BULK_PRESENTATION_FILTER_MARKED
+        )
+        self.bulk_presentation_filter_combo.addItem(
+            "Conflicting tasks", BULK_PRESENTATION_FILTER_CONFLICTING
+        )
+        self.bulk_presentation_filter_combo.currentIndexChanged.connect(
+            self._bulk_presentation_filter_changed
+        )
         bulk_controls.addWidget(QLabel("Behavior"))
         bulk_controls.addWidget(self.bulk_behavior_combo)
         bulk_controls.addWidget(self.bulk_task_count_label)
@@ -629,6 +667,8 @@ class BehavioralReviewPage(QWidget):
         bulk_controls.addWidget(self.bulk_focal_combo)
         bulk_controls.addWidget(QLabel("Sort"))
         bulk_controls.addWidget(self.bulk_sort_combo)
+        bulk_controls.addWidget(QLabel("Show"))
+        bulk_controls.addWidget(self.bulk_presentation_filter_combo)
         bulk_controls.addWidget(QLabel("Columns"))
         bulk_controls.addWidget(self.bulk_density_spin)
         bulk_controls.addStretch(1)
@@ -648,6 +688,25 @@ class BehavioralReviewPage(QWidget):
         bulk_playback.addWidget(self.bulk_hover_radio)
         bulk_playback.addWidget(self.bulk_pause_button)
         bulk_playback.addStretch(1)
+        self.bulk_counts_label = QLabel("Label counts: —")
+        self.bulk_counts_label.setWordWrap(True)
+        self.bulk_editing_banner = QLabel("")
+        self.bulk_editing_banner.setWordWrap(True)
+        self.bulk_editing_banner.setStyleSheet("color: #ef6c00;")
+        bulk_actions = QHBoxLayout()
+        self.bulk_approve_button = QPushButton("Approve Label…")
+        self.bulk_approve_button.clicked.connect(self._bulk_approve_label)
+        self.bulk_reopen_button = QPushButton("Reopen Label")
+        self.bulk_reopen_button.clicked.connect(self._bulk_reopen_label)
+        self.bulk_reapprove_button = QPushButton("Reapprove Label…")
+        self.bulk_reapprove_button.clicked.connect(self._bulk_reapprove_label)
+        self.bulk_show_conflicts_button = QPushButton("Show conflicts…")
+        self.bulk_show_conflicts_button.clicked.connect(self._bulk_show_conflicts)
+        bulk_actions.addWidget(self.bulk_approve_button)
+        bulk_actions.addWidget(self.bulk_reopen_button)
+        bulk_actions.addWidget(self.bulk_reapprove_button)
+        bulk_actions.addWidget(self.bulk_show_conflicts_button)
+        bulk_actions.addStretch(1)
         self.bulk_status_label = QLabel(
             "Select an eligible S9 source to inspect bulk inventory."
         )
@@ -659,8 +718,12 @@ class BehavioralReviewPage(QWidget):
         self.bulk_gallery_view.visible_cards_changed.connect(
             self._bulk_visible_cards_changed
         )
+        self.bulk_gallery_view.mark_toggled.connect(self._bulk_mark_toggled)
         bulk_layout.addLayout(bulk_controls)
         bulk_layout.addLayout(bulk_playback)
+        bulk_layout.addWidget(self.bulk_counts_label)
+        bulk_layout.addWidget(self.bulk_editing_banner)
+        bulk_layout.addLayout(bulk_actions)
         bulk_layout.addWidget(self.bulk_status_label)
         bulk_layout.addWidget(self.bulk_gallery_view, 1)
 
@@ -1925,6 +1988,12 @@ class BehavioralReviewPage(QWidget):
         self._last_bout_table_fingerprint = None
         self.refresh_from_state()
         self.status_message.emit(self.controller.state.run_stage)
+        if identity.op in {
+            EDIT_OP_BULK_APPROVE,
+            EDIT_OP_BULK_REOPEN,
+            EDIT_OP_BULK_REAPPROVE,
+        }:
+            self._present_bulk_outcome_if_needed()
         self._request_seek_workers()
 
     def _on_edit_error(
@@ -1973,12 +2042,23 @@ class BehavioralReviewPage(QWidget):
         count_text = ", ".join(f"{k}={v}" for k, v in sorted(counts.items()))
         blockers = "\n".join(f"- {b}" for b in preview.blockers) or "(none)"
         warnings = "\n".join(f"- {w}" for w in preview.warnings) or "(none)"
+        pending_bulk = getattr(preview, "pending_bulk_warnings", ()) or ()
+        pending_bulk_text = (
+            "\n".join(f"- {w}" for w in pending_bulk)
+            if pending_bulk
+            else "(none — no unapplied bulk pending intent)"
+        )
         body = (
             f"Review run: {preview.review_run_id}\n"
             f"Parent package: {preview.parent_package_run_id}\n"
             f"Reviewer: {preview.reviewer_id}\n"
             f"Status counts: {count_text}\n"
             f"Corrected intervals: {preview.corrected_intervals_text}\n\n"
+            "Applied science that will be published:\n"
+            "- Journal-committed corrections and approvals only "
+            "(pending bulk marks are excluded until Approve/Reapprove).\n\n"
+            "Pending bulk decisions that remain unapplied (NOT published):\n"
+            f"{pending_bulk_text}\n\n"
             f"Blockers:\n{blockers}\n\n"
             f"Warnings:\n{warnings}"
         )
@@ -2295,12 +2375,14 @@ class BehavioralReviewPage(QWidget):
             self.bulk_focal_combo,
             self.bulk_sort_combo,
             self.bulk_density_spin,
+            self.bulk_presentation_filter_combo,
             self.bulk_autoplay_radio,
             self.bulk_hover_radio,
             self.bulk_pause_button,
         ):
             presentation = state.bulk_presentation
             inventory = state.bulk_inventory
+            label_presentation = state.bulk_label_presentation
             self.bulk_behavior_combo.clear()
             labels = (
                 presentation.available_labels
@@ -2331,6 +2413,11 @@ class BehavioralReviewPage(QWidget):
             sort_idx = self.bulk_sort_combo.findData(str(state.bulk_sort))
             if sort_idx >= 0:
                 self.bulk_sort_combo.setCurrentIndex(sort_idx)
+            filter_idx = self.bulk_presentation_filter_combo.findData(
+                str(state.bulk_presentation_filter)
+            )
+            if filter_idx >= 0:
+                self.bulk_presentation_filter_combo.setCurrentIndex(filter_idx)
             self.bulk_density_spin.setValue(int(state.bulk_columns))
             self.bulk_autoplay_radio.setChecked(
                 state.bulk_playback_mode == BULK_GALLERY_PLAYBACK_AUTOPLAY
@@ -2351,7 +2438,22 @@ class BehavioralReviewPage(QWidget):
             self.bulk_task_count_label.setText(
                 f"Tasks: {shown} shown / {label_count} in label"
             )
+            self.bulk_counts_label.setText(self._bulk_counts_text(state))
+            if state.bulk_editing_available:
+                self.bulk_editing_banner.setText("")
+                self.bulk_editing_banner.setVisible(False)
+            else:
+                reason = (
+                    state.bulk_editing_unavailable_reason
+                    or "Bulk editing unavailable."
+                )
+                self.bulk_editing_banner.setText(
+                    f"{reason} Use Enter editing mode / Create draft / Resume draft "
+                    "in the page controls above (no competing draft is created here)."
+                )
+                self.bulk_editing_banner.setVisible(True)
             self.bulk_status_label.setText(self._bulk_status_text(state))
+            self._update_bulk_action_enabled()
 
         if state.view_mode == VIEW_MODE_BULK:
             if state.bulk_presentation is None and state.editing_session is not None:
@@ -2359,40 +2461,159 @@ class BehavioralReviewPage(QWidget):
                     self.controller.refresh_bulk_gallery()
                 except BehavioralReviewUiError as exc:
                     self.status_message.emit(str(exc))
-            self.bulk_gallery_view.set_columns(int(state.bulk_columns))
-            self.bulk_gallery_view.set_presentation(
-                self.controller.state.bulk_presentation,
-                selected_card_id=state.bulk_selected_card_id,
+            state = self.controller.state
+            label_presentation = state.bulk_label_presentation
+            card_states = (
+                label_presentation.card_states if label_presentation is not None else {}
             )
+            decision_only = (
+                self._last_bulk_generation == state.bulk_generation
+                and self._last_bulk_decision_generation
+                != state.bulk_decision_generation
+                and state.bulk_presentation is not None
+            )
+            self.bulk_gallery_view.set_columns(int(state.bulk_columns))
+            if decision_only:
+                self.bulk_gallery_view.apply_card_states(card_states)
+            else:
+                self.bulk_gallery_view.set_presentation(
+                    state.bulk_presentation,
+                    selected_card_id=state.bulk_selected_card_id,
+                    card_states=card_states,
+                    editing_available=bool(state.bulk_editing_available),
+                )
+            self._last_bulk_generation = int(state.bulk_generation)
+            self._last_bulk_decision_generation = int(state.bulk_decision_generation)
             if not state.bulk_playback_paused:
                 self._start_gallery_previews()
+        self._present_bulk_outcome_if_needed()
+
+    def _bulk_counts_text(self, state) -> str:
+        label_presentation = state.bulk_label_presentation
+        presentation = state.bulk_presentation
+        shown = presentation.displayed_task_count if presentation is not None else 0
+        if label_presentation is None:
+            label_count = (
+                presentation.label_task_count if presentation is not None else 0
+            )
+            return (
+                f"Complete label inventory: {label_count} · visible: {shown} · "
+                "pending/applied counts require an open review context."
+            )
+        agg = label_presentation.aggregates
+        parts = [
+            f"Complete label inventory: {agg.label_task_count}",
+            f"visible: {shown}",
+            f"pending rejected (intent): {agg.pending_rejected_count}",
+            f"retained candidates (intent): {agg.retained_candidate_count}",
+        ]
+        if label_presentation.historically_applied:
+            parts.append(
+                f"applied removed (science): {agg.applied_removed_count}"
+            )
+            parts.append(
+                f"applied accepted (science): {agg.applied_accepted_count}"
+            )
+        if label_presentation.pending_reopened:
+            parts.append(
+                f"pending restorations: {agg.pending_restoration_count}"
+            )
+            parts.append(
+                f"pending new removals: {agg.pending_new_removal_count}"
+            )
+        if agg.conflict_count:
+            parts.append(f"conflicts: {agg.conflict_count}")
+        return " · ".join(parts)
 
     def _bulk_status_text(self, state) -> str:
         if state.editing_session is None:
             return "Select an eligible S9 source to inspect bulk inventory."
+        if state.bulk_operation_busy or state.edit_running:
+            return state.run_stage or "Bulk scientific operation in progress…"
+        if state.bulk_outcome_message and state.bulk_outcome_kind:
+            return f"{state.bulk_outcome_kind}: {state.bulk_outcome_message}"
         reason = state.bulk_empty_reason
         if reason == "missing_prepared_video":
             return "Prepared video unavailable; task inventory remains listed."
         if reason == "no_reviewable_behavior":
             return "No reviewable exclusive behaviors in this source inventory."
         if reason == "no_tasks_matching_filter":
-            return "No tasks match the current focal filter."
+            return "No tasks match the current focal/presentation filter."
         if reason == "label_not_in_inventory":
             return "Selected behavior is not present in this inventory."
         if not state.bulk_video_available:
             return "Prepared video unavailable; previews disabled."
+        label_presentation = state.bulk_label_presentation
+        if label_presentation is not None and label_presentation.historically_applied:
+            validity = (
+                "currently valid"
+                if label_presentation.current_validity_ok
+                else "current validity conflicted"
+            )
+            staging = (
+                "reopened pending staging"
+                if label_presentation.pending_reopened
+                else "applied approval present"
+            )
+            return (
+                f"Applied epoch {label_presentation.applied_epoch_id} · "
+                f"{staging} · {validity}."
+            )
+        if state.bulk_editing_available:
+            return (
+                "Editable Bulk Review · checkbox marks are pending staging only · "
+                "Approve Label commits science for the complete inventory."
+            )
         presentation = state.bulk_presentation
         if presentation is None:
             return "Bulk Review ready."
         if presentation.mapping_errors:
             return (
                 f"{len(presentation.mapping_errors)} clip mapping warning(s); "
-                "tasks remain listed. Read-only inspection."
+                "tasks remain listed."
             )
         return (
-            "Read-only Bulk Review · immutable automated inventory · "
-            "no scientific edits in Sprint 2."
+            "Inspection Bulk Review · immutable automated inventory · "
+            "scientific edits require a writable draft."
         )
+
+    def _update_bulk_action_enabled(self) -> None:
+        state = self.controller.state
+        mutating = bool(
+            state.edit_running
+            or self.edit_runner.is_running
+            or state.publish_running
+            or self.publish_runner.is_running
+            or state.bulk_operation_busy
+        )
+        label_presentation = state.bulk_label_presentation
+        command = (
+            label_presentation.approval_command
+            if label_presentation is not None
+            else None
+        )
+        command_enabled = bool(
+            label_presentation is not None
+            and label_presentation.approval_command_enabled
+            and not mutating
+        )
+        self.bulk_approve_button.setEnabled(
+            command_enabled and command == BULK_APPROVAL_COMMAND_APPROVE
+        )
+        self.bulk_reopen_button.setEnabled(
+            command_enabled and command == BULK_APPROVAL_COMMAND_REOPEN
+        )
+        self.bulk_reapprove_button.setEnabled(
+            command_enabled and command == BULK_APPROVAL_COMMAND_REAPPROVE
+        )
+        conflict_count = 0
+        if label_presentation is not None:
+            conflict_count = int(label_presentation.aggregates.conflict_count) + len(
+                label_presentation.conflicts
+            )
+        self.bulk_show_conflicts_button.setEnabled(conflict_count > 0 and not mutating)
+        filter_enabled = state.editing_session is not None and not mutating
+        self.bulk_presentation_filter_combo.setEnabled(filter_enabled)
 
     def _rebuild_gallery_filter_combos(self, index) -> None:
         self.gallery_focal_combo.clear()
@@ -2434,8 +2655,9 @@ class BehavioralReviewPage(QWidget):
             )
         elif mode == VIEW_MODE_BULK:
             self.status_message.emit(
-                "Bulk Review: read-only animated label gallery over the complete "
-                "immutable automated inventory."
+                "Bulk Review: animated label gallery over the complete immutable "
+                "inventory. Pending marks require a writable draft; Approve Label "
+                "commits whole-label science."
             )
 
     def _gallery_source_changed(self) -> None:
@@ -2628,6 +2850,257 @@ class BehavioralReviewPage(QWidget):
             return
         self._sync_bulk_from_state()
 
+    def _bulk_presentation_filter_changed(self) -> None:
+        if self._syncing_widgets:
+            return
+        value = self.bulk_presentation_filter_combo.currentData()
+        try:
+            self.controller.set_bulk_presentation_filter(str(value))
+        except BehavioralReviewUiError as exc:
+            QMessageBox.warning(self, "Bulk filter", str(exc))
+            self.status_message.emit(str(exc))
+            self._sync_bulk_from_state()
+            return
+        self._sync_bulk_from_state()
+
+    def _bulk_mark_toggled(self, card_id: str, marked: bool) -> None:
+        try:
+            task_id = parse_bulk_gallery_card_id(str(card_id))
+            self.controller.set_bulk_task_marked(task_id, bool(marked))
+        except BehavioralReviewUiError as exc:
+            QMessageBox.warning(self, "Bulk mark failed", str(exc))
+            self.status_message.emit(str(exc))
+            self._sync_bulk_from_state()
+            return
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "Bulk mark failed", str(exc))
+            self.status_message.emit(str(exc))
+            self._sync_bulk_from_state()
+            return
+        # Incremental card update — avoid full gallery rebuild.
+        state = self.controller.state
+        label_presentation = state.bulk_label_presentation
+        if label_presentation is not None:
+            self.bulk_gallery_view.apply_card_states(label_presentation.card_states)
+        self.bulk_counts_label.setText(self._bulk_counts_text(state))
+        self.bulk_status_label.setText(self._bulk_status_text(state))
+        self._last_bulk_decision_generation = int(state.bulk_decision_generation)
+        self._update_bulk_action_enabled()
+
+    def _bulk_approve_label(self) -> None:
+        if not self._guard_edit_idle("approve bulk label"):
+            return
+        try:
+            confirm = self.controller.build_bulk_approve_confirmation()
+        except BehavioralReviewUiError as exc:
+            QMessageBox.warning(self, "Cannot approve label", str(exc))
+            return
+        hidden = ""
+        if confirm.get("includes_hidden_statement"):
+            hidden = (
+                "\n\nHidden / filter-excluded tasks are included in this approval."
+            )
+        body = (
+            f"Behavior: {confirm['behavior']}\n"
+            f"Complete automated tasks: {confirm['n_tasks']}\n"
+            f"To remove (pending false positives): {confirm['n_remove']}\n"
+            f"To retain/accept: {confirm['n_retain']}\n"
+            "Approval always targets the complete immutable inventory for this "
+            "behavior across both focal directions."
+            f"{hidden}\n\n"
+            "Proceed with Approve Label?"
+        )
+        answer = QMessageBox.question(
+            self,
+            "Approve Label",
+            body,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            identity = self.controller.begin_bulk_approve_label()
+        except BehavioralReviewUiError as exc:
+            QMessageBox.warning(self, "Cannot approve label", str(exc))
+            self.refresh_from_state()
+            return
+        self._start_edit_task(identity)
+
+    def _bulk_reopen_label(self) -> None:
+        if not self._guard_edit_idle("reopen bulk label"):
+            return
+        behavior = self.controller.state.bulk_behavior_name or ""
+        answer = QMessageBox.question(
+            self,
+            "Reopen Label",
+            (
+                f"Reopen {behavior!r} for editable pending staging only?\n\n"
+                "This does not undo applied science, rewrite labels, or advance "
+                "the journal cursor."
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            identity = self.controller.begin_bulk_reopen_label()
+        except BehavioralReviewUiError as exc:
+            QMessageBox.warning(self, "Cannot reopen label", str(exc))
+            self.refresh_from_state()
+            return
+        self._start_edit_task(identity)
+
+    def _bulk_reapprove_label(self) -> None:
+        if not self._guard_edit_idle("reapprove bulk label"):
+            return
+        try:
+            confirm = self.controller.build_bulk_reapprove_confirmation()
+        except BehavioralReviewUiError as exc:
+            QMessageBox.warning(self, "Cannot reapprove label", str(exc))
+            return
+        hidden = ""
+        if confirm.get("includes_hidden_statement"):
+            hidden = (
+                "\n\nHidden / filter-excluded tasks are included in this reapproval."
+            )
+        body = (
+            f"Behavior: {confirm['behavior']}\n"
+            f"Complete final label tasks: {confirm['n_tasks']}\n"
+            f"Requested restorations: {confirm['restorations']}\n"
+            f"Newly removed: {confirm['newly_removed']}\n"
+            f"Final removed count: {confirm['final_n_remove']}\n"
+            f"Final retained count: {confirm['final_n_retain']}"
+            f"{hidden}\n\n"
+            "Proceed with Reapprove Label?"
+        )
+        answer = QMessageBox.question(
+            self,
+            "Reapprove Label",
+            body,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            identity = self.controller.begin_bulk_reapprove_label()
+        except BehavioralReviewUiError as exc:
+            QMessageBox.warning(self, "Cannot reapprove label", str(exc))
+            self.refresh_from_state()
+            return
+        self._start_edit_task(identity)
+
+    def _bulk_show_conflicts(self) -> None:
+        self._present_bulk_conflicts(force=True)
+
+    def _present_bulk_outcome_if_needed(self) -> None:
+        state = self.controller.state
+        kind = state.bulk_outcome_kind
+        message = state.bulk_outcome_message
+        if not kind or not message:
+            return
+        token = f"{kind}:{message}:{state.bulk_decision_generation}:{state.edit_generation}"
+        if token == self._bulk_outcome_shown_token:
+            return
+        self._bulk_outcome_shown_token = token
+        if kind == BULK_OUTCOME_SUCCESS:
+            self.status_message.emit(message)
+            return
+        if kind == BULK_OUTCOME_UNCHANGED_NOOP:
+            QMessageBox.information(
+                self,
+                "Bulk review finalized",
+                (
+                    f"{message}\n\nStaging was finalized without appending a new "
+                    "scientific journal group."
+                ),
+            )
+            return
+        if kind == BULK_OUTCOME_CONFLICT:
+            self._present_bulk_conflicts(force=True)
+            return
+        if kind == BULK_OUTCOME_SIDECAR_FAILURE:
+            QMessageBox.warning(
+                self,
+                "Scientific commit with sidecar recovery needed",
+                (
+                    f"{message}\n\nScience was committed. Do not retry Approve as if "
+                    "nothing happened. Use reopen/reconcile recovery paths."
+                ),
+            )
+            return
+        if kind == BULK_OUTCOME_UNCERTAIN:
+            QMessageBox.critical(
+                self,
+                "Uncertain bulk commit outcome",
+                (
+                    f"{message}\n\nUnsafe repeat is blocked until durable state is "
+                    "reconciled. Do not auto-retry."
+                ),
+            )
+            return
+        if kind == BULK_OUTCOME_FAILURE:
+            QMessageBox.warning(self, "Bulk operation failed", message)
+
+    def _present_bulk_conflicts(self, *, force: bool = False) -> None:
+        state = self.controller.state
+        label_presentation = state.bulk_label_presentation
+        conflicts: list[dict] = []
+        if label_presentation is not None:
+            conflicts.extend(dict(c) for c in label_presentation.conflicts)
+        result = state.bulk_last_operation_result
+        if result is not None and hasattr(result, "conflicts"):
+            for item in getattr(result, "conflicts", ()) or ():
+                if hasattr(item, "to_dict"):
+                    conflicts.append(item.to_dict())
+                elif isinstance(item, dict):
+                    conflicts.append(dict(item))
+        if not conflicts:
+            if force:
+                QMessageBox.information(self, "Conflicts", "No structured conflicts.")
+            return
+        lines = [
+            "One unresolved conflict blocks the whole-label approval.",
+            "Dismissing this dialog does not resolve the conflict.",
+            "",
+        ]
+        for i, conflict in enumerate(conflicts[:12], start=1):
+            lines.append(
+                f"{i}. behavior={conflict.get('behavior_name')} "
+                f"task={conflict.get('task_id')} "
+                f"focal={conflict.get('focal_id')}→{conflict.get('partner_id')} "
+                f"[{conflict.get('start_sample_idx')}…{conflict.get('end_sample_idx')}] "
+                f"reason={conflict.get('reason')} "
+                f"class={conflict.get('conflict_class', '')} "
+                f"path={conflict.get('resolution_path', '')}"
+            )
+        if len(conflicts) > 12:
+            lines.append(f"… and {len(conflicts) - 12} more.")
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Bulk approval conflicts")
+        box.setText("\n".join(lines))
+        navigate = box.addButton(
+            "Open first in Detailed Review", QMessageBox.ButtonRole.AcceptRole
+        )
+        box.addButton(QMessageBox.StandardButton.Close)
+        box.exec()
+        if box.clickedButton() is navigate:
+            first = conflicts[0]
+            start = first.get("start_sample_idx")
+            if start is None:
+                return
+            try:
+                self.controller.set_view_mode(VIEW_MODE_TIMELINE)
+                self.controller.seek_sample(int(start))
+            except BehavioralReviewUiError as exc:
+                self.status_message.emit(str(exc))
+                return
+            self.refresh_from_state()
+            self._request_seek_workers()
+
     def _bulk_density_changed(self, value: int) -> None:
         if self._syncing_widgets:
             return
@@ -2721,9 +3194,14 @@ class BehavioralReviewPage(QWidget):
                             float(plan.clip_frame_count) / float(plan.source_fps)
                         )
                     break
+        card_state = None
+        label_presentation = self.controller.state.bulk_label_presentation
+        if label_presentation is not None:
+            card_state = label_presentation.card_states.get(binding.task_id_encoded)
         dialog = BulkExpandedPreviewDialog(
             binding,
             parent=self,
+            card_state=card_state,
             preview_pad_sec=preview_pad_sec,
             preview_clip_duration_sec=preview_clip_duration_sec,
         )
@@ -2945,6 +3423,7 @@ class BehavioralReviewPage(QWidget):
         self.undo_button.setEnabled(writable and not mutating and state.can_undo)
         self.redo_button.setEnabled(writable and not mutating and state.can_redo)
         self.publish_button.setEnabled(writable and not mutating)
+        self._update_bulk_action_enabled()
 
         pi_busy = (
             self.pi_report_runner.is_running

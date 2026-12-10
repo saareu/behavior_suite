@@ -1,10 +1,12 @@
 # Subsystem 10 — Bulk Behavioral Review MVP
 
-**Status:** Increment 1A **architecturally accepted**. Increment 1B **architecturally accepted**. Increment 1C **architecturally accepted**. Increment 1D **architecturally accepted**. Increment 1E **architecturally accepted**. Increments **1A–1E complete**. **Sprint 1 — Bulk Review Core — complete** (headless Core acceptance only). **Sprint 2 — Animated Label Gallery — architecturally accepted and complete** (read-only presentation-only GUI). Do **not** mark the entire Bulk Review MVP or S10 complete. **Sprint 3 — Interactive Bulk Review — next planned sprint; not started.**
+**Status:** Increment 1A **architecturally accepted**. Increment 1B **architecturally accepted**. Increment 1C **architecturally accepted**. Increment 1D **architecturally accepted**. Increment 1E **architecturally accepted**. Increments **1A–1E complete**. **Sprint 1 — Bulk Review Core — complete** (headless Core acceptance only). **Sprint 2 — Animated Label Gallery — architecturally accepted and complete** (read-only presentation-only GUI). **Sprint 3 — Interactive Bulk Review — architecturally accepted and complete** after integration (interactive marking/approval/async GUI wiring). **Sprint 4 — Focal Identity & Crop — next planned sprint; not started.** Entire Bulk Review MVP remains **incomplete**. Do **not** mark the entire Bulk Review MVP or S10 complete. Do **not** begin Sprint 4.
 
 **Architectural acceptance (Increment 1E):** accepted against start baseline `b12517f4aa00c33fe7bf1b092fd8e3286d51269b`.
 
 **Sprint 2 start baseline:** `2fbac5fd9dac328dec35c1c25c515589c0d9b585` (Sprint 1 Core on remote main). Sprint 2 is **architecturally accepted and complete** after integration (shared scheduler stall correction + elapsed-time playback included).
+
+**Sprint 3 start baseline:** `407aa599f6f0a3a7190231fb881084163ec4d9d4` (Sprint 2 closure on integrated main). Sprint 3 is **architecturally accepted and complete** after integration.
 
 **Date:** 2026-12-10  
 **Baseline (1E start):** `b12517f4aa00c33fe7bf1b092fd8e3286d51269b` (integrated 1D on remote main)  
@@ -107,9 +109,9 @@ Bulk workspace:
 | **1D** | Scientific reopen/reapprove; compensating restoration; journal ownership; conflict policy; undo/redo/restart reconciliation | **Architecturally accepted** |
 | **1E** | Scoped batch regeneration + paired sequential equivalence; headless Core acceptance evidence | **Architecturally accepted** |
 
-**Sprint 1 — Bulk Review Core — complete** (Increments 1A–1E). This is headless Core acceptance, not GUI or laboratory acceptance. **Sprint 2 — Animated Label Gallery — architecturally accepted and complete** (read-only presentation only).
+**Sprint 1 — Bulk Review Core — complete** (Increments 1A–1E). This is headless Core acceptance, not GUI or laboratory acceptance. **Sprint 2 — Animated Label Gallery — architecturally accepted and complete** (read-only presentation only). **Sprint 3 — Interactive Bulk Review — architecturally accepted and complete** after integration (interactive marking/approval/async GUI wiring; not laboratory MVP acceptance).
 
-**Sprint 3 — Interactive Bulk Review** is the next planned sprint and is **not started**. Sprint 4 focal overlays remain out of scope.
+Do **not** mark the entire Bulk Review MVP complete. **Sprint 4 — Focal Identity & Crop** is the next planned sprint and is **not started**. Do **not** begin Sprint 4 from this note.
 
 ---
 
@@ -126,12 +128,13 @@ Package: `src/behavioral_review/` (Qt-free).
 | `qc.py` | Additive reason-aware undefined summaries; total-label coverage preserved |
 | `bulk_tasks.py` | Immutable automated exclusive task inventory (1A); duration_asc/desc presentation sorts |
 | `bulk_gallery.py` | Sprint 2 read-only BulkTask→GalleryCard adapter + presentation/query helpers |
+| `bulk_interactive.py` | Sprint 3 Qt-free presentation projection + pending-publish warnings (no scientific authority) |
 | `bulk_decisions.py` | Sparse pending decision store + sidecar persistence + approval-boundary helpers + journal epoch extraction (1B/1C) |
 | `bulk_apply.py` | First-time whole-label Approve Label API (1C); measured regeneration counts (1E) |
 | `bulk_reopen.py` | Reopen / reapprove / validity / ownership / reconciliation (1D); measured regeneration counts (1E) |
 | `editing.py` | Session projection rebuild honors regeneration strategy (1E internal; not a user-facing mode) |
-| `ui.pages.behavioral_review_page` / controller | Third workspace **Bulk Review** (Sprint 2 presentation-only) |
-| `ui.widgets.bulk_label_gallery_view` | Animated label gallery cards, density, expand dialog |
+| `ui.pages.behavioral_review_page` / controller | Third workspace **Bulk Review** (Sprint 2 gallery + Sprint 3 interactive wiring) |
+| `ui.widgets.bulk_label_gallery_view` | Animated label gallery cards, density, expand dialog, mark controls |
 
 ### Primary entry points
 
@@ -855,16 +858,19 @@ Programmatic offscreen smoke: `scripts/_bulk_review_sprint2_gui_smoke.py` →
 - Scheduler `close(wait=False)` may briefly finish in-flight decode after teardown (existing Gallery A1 contract).
 - Native Qt shutdown / `0xC0000409` STATUS_STACK_BUFFER_OVERRUN-class exits observed historically on Windows GUI suites remain under observation; broad shutdown redesign is out of Sprint 2 scope unless a new scheduler-related blocker appears.
 - No focal overlays / cropped previews (**Sprint 4** deferred).
-- No interactive scientific controls (**Sprint 3** deferred).
+- Interactive bulk scientific controls delivered in Sprint 3 (see §12C); Sprint 2
+  itself did not implement them.
 - Laboratory / NAS acceptance (**Sprint 5** deferred).
 
-### Sprint 2 acceptance status
+### Sprint 2 acceptance status (historical)
 
 **Architecturally accepted and complete** after integration against baseline
 `2fbac5fd…` (shared scheduler stall correction + elapsed-time prepared-FPS
 playback included). Do **not** mark the entire Bulk Review MVP complete.
-**Sprint 3 — Interactive Bulk Review** is the next planned sprint and is
-**not started** from this note.
+**Sprint 3 — Interactive Bulk Review** is separately **architecturally
+accepted and complete** after integration (see §12C). **Sprint 4 — Focal
+Identity & Crop** remains the next planned sprint and is **not started**.
+Do **not** begin Sprint 4.
 
 ### Sprint 2 verification evidence (retained)
 
@@ -912,6 +918,284 @@ acceptance tests):
 
 ---
 
+## 12C. Sprint 3 — Interactive Bulk Review
+
+**Status:** **Architecturally accepted and complete after integration.** This
+sprint wires Sprint 1 Core bulk semantics into the existing S10 page and
+`BehavioralReviewController`. It does **not** mark the entire Bulk Review MVP
+complete, does **not** constitute laboratory acceptance, and does **not**
+authorize Sprint 4 focal overlays. **Sprint 4 — Focal Identity & Crop** is the
+next planned sprint and is **not started**. **Do not begin Sprint 4** from this
+note.
+
+**Sprint 3 start baseline:** `407aa599f6f0a3a7190231fb881084163ec4d9d4` (Sprint 2
+closure on integrated main).
+
+### Interactive gallery workflow
+
+- Third workspace mode (`VIEW_MODE_BULK`) on `BehavioralReviewPage` with
+  `BulkLabelGalleryView`: behavior selector, focal filter, sort, density,
+  presentation filter (all / marked / retained / conflicting), playback controls,
+  and whole-label **Approve / Reopen / Reapprove** actions.
+- Controller-driven headless workflow evidence:
+  `tests/ui/test_bulk_review_sprint3_workflow.py` (complete orchestration);
+  plus focused controller, workspace, and presentation unit suites.
+
+### Shared draft / writer lifecycle (inspection vs editable)
+
+- Bulk inspection on an open automated package is **read-only** when no writable
+  draft + held `WriterLock` exists. The controller **never** silently creates a
+  draft or acquires a lock for marking.
+- Editable bulk requires explicit editing mode + `create_draft` under the session
+  root (existing S10 pins/locks). `ensure_bulk_decision_store()` opens the
+  sidecar only in that context; `discard_bulk_decision_store()` drops in-memory
+  binding without deleting persisted sidecar JSON.
+
+### Presentation-state model (A/B/C/D)
+
+Projection lives in `behavioral_review.bulk_interactive` (`build_bulk_label_presentation_state`):
+
+| Case | Draft / store | Applied approval | Staging | Presentation |
+| --- | --- | --- | --- | --- |
+| **A** | No writable draft | — | — | Read-only cards; marks disabled |
+| **B** | Writable draft, initial staging | Not yet | Pending marks in sidecar | Marked false-positive vs retained candidate |
+| **C** | Writable draft | Historically applied (journal marker) | Initial or reopened | Applied accepted/removed plus pending reopen edits |
+| **D** | Writable draft | Applied epoch invalidated or conflicts | Any | Validity conflict presentation; approval blocked |
+
+Whole-label aggregates (`label_task_count`, pending remove/restore/new-removal
+counts) always reflect the **complete** label inventory, independent of
+presentation filters or visible card subset.
+
+### Durable pending marking via BulkDecisionStore
+
+- Pending reject/restore marks persist in `bulk_review_decisions.json` inside the
+  working draft directory. Marks bump `bulk_decision_generation` for GUI refresh
+  but do **not** advance the scientific journal cursor.
+- Idempotent mark/restore; store rollback on persist failure.
+
+### Complete-inventory approval scope
+
+- **Approve Label**, **Reopen Label**, and **Reapprove Label** always target the
+  full per-label task inventory (both focal directions), never the filtered
+  visible subset. Confirmation dialogs surface hidden-task statements when a
+  presentation filter is active.
+
+### Reopen / reapprove / unchanged-noop
+
+- **Reopen** stages compensating sidecar state against the latest journal
+  authority epoch without scientific mutation (staging-only).
+- **Reapprove** applies compensating restoration/removal journal events in one
+  undo group when staging changed relative to the applied epoch.
+- **Unchanged valid reapproval** finalizes reopened staging against the existing
+  authoritative epoch **without** a new scientific commit (`unchanged_noop`).
+- Restoration ownership remains journal-derived; no Force Override or ownership
+  re-bind.
+
+### Conflict handling
+
+- Whole-label approve/reapprove remains **fail-closed**: any validity conflict
+  blocks the entire label operation with no partial scientific apply; pending
+  sidecar marks are preserved. The GUI surfaces conflict presentation kinds and
+  routes operators to Detailed Review intervals (Core `BulkConflictItem`).
+
+### Mandatory reconciliation points
+
+- After journal cursor moves (undo/redo, draft create, bulk scientific ops), the
+  controller calls `reconcile_bulk_decisions_after_cursor_move` (directly or via
+  the edit worker post-hook) before presenting editable bulk state.
+- `reconcile_bulk_decisions()` refreshes presentation from reconciled sidecar
+  staging.
+
+### Background execution and thread-safety
+
+- Whole-label approve/reopen/reapprove and Detailed Review corrections use the
+  existing `GuiTaskRunner` / `edit_worker` path (`apply_edit_snapshot` on the GUI
+  thread after durable journal work).
+- Bulk marks (`mark_bulk_task_rejected` / `restore_bulk_task`) are **synchronous**
+  on the GUI thread but are **refused** while `edit_running`, `publish_running`, or
+  `bulk_operation_busy`. Only one edit-worker op at a time (existing S10
+  serialization).
+
+#### Verified asynchronous execution contract (final verification)
+
+| Concern | Thread / serialization |
+| --- | --- |
+| `EditingSession` scientific planning + journal commit | `GuiTaskRunner` worker via `edit_worker` / `_run_bulk_label_op` |
+| `BulkDecisionStore` mutate during approve/reopen/reapprove / undo-reconcile | Same worker (holds the live store bound to the authorizing holder) |
+| Pending mark/unmark | GUI thread only; refused while busy |
+| Scientific presentation refresh (`inspect_bulk_label_review_state`, gallery cards) | GUI thread after `apply_edit_snapshot` / failure recovery |
+| Qt widget mutation | GUI thread only (`BehavioralReviewPage` callbacks) |
+| Shared objects | Controller state, `EditingSession`, bound `BulkDecisionStore`, immutable inventory |
+| Access serialization | Existing S10 single active edit identity + `bulk_operation_busy` / page `_guard_edit_idle` |
+
+Deterministic Gate-barrier coverage lives in
+`tests/ui/test_bulk_review_sprint3_async.py` (page → runner → worker → GUI
+result). GUI event-loop ticks were observed while a scientific approve was
+deliberately gated on the worker.
+
+### Busy-state / operation serialization (verified)
+
+While an async approve/reapprove is active: duplicate approve, mark/unmark,
+reopen/reapprove begin, Detailed Review corrections, Undo/Redo, Publish, and
+session/source close are **rejected**. Page/application close is **deferred**
+until runners idle. Busy controls recover after success and injected failure.
+
+### Draft / WriterLock lifecycle (verified)
+
+Supported path: inspection without draft → enter editing + create draft →
+WriterLock held + store authorized to `holder_id` → persist pending marks →
+`close_session(release_lock=True)` releases the acquisition → rediscover →
+Resume draft (`begin_open_draft`) acquires a **new** holder → new store bound to
+the new holder → pending marks restored from sidecar → approve succeeds.
+Old stores cannot write after release and are not re-authorized by reacquire.
+Lock/draft absence does not silently enable editing.
+Drafts must live under the session `behavioral_review/` discovery root to be
+resumable via the page Resume-draft pathway.
+
+### Commit outcome / recovery presentation
+
+- Bulk worker results classify into `bulk_outcome_kind` (`success`, `conflict`,
+  `failure`, `sidecar_failure`, `unchanged_noop`, `uncertain`) with human-readable
+  `bulk_outcome_message` and retained `bulk_last_operation_result` for dialogs.
+- Verified through the async page/runner path: scientific success, injected
+  pre-commit failure (pending preserved), sidecar failure after durable commit
+  (duplicate scientific retry blocked), uncertain classification presentation,
+  and unchanged reapproval no-op finalization.
+
+### Conflict presentation / navigation (verified)
+
+- Genuine post-approval Detailed Review overlap → reopen → restore → reapprove
+  is blocked whole-label by Core; GUI surfaces task id, focal/partner, interval,
+  and reason.
+- Reapproval packs `conflict_class` / `resolution_path` into
+  `BulkApprovalConflict.reason` as `[class/path] …` (structured dialog fields may
+  be empty for operation-result conflicts).
+- “Open first in Detailed Review” navigates to Timeline at the affected
+  `start_sample_idx` (verified with offscreen `QMessageBox.exec` stubs).
+
+### Undo / Redo integration
+
+- Bulk scientific commits participate in the linear journal undo stack. Undo/redo
+  triggers bulk reconciliation so sidecar staging tracks journal authority before
+  further marking or approval.
+- Page-level `_undo` / `_redo` through `GuiTaskRunner` verified after async
+  approve.
+
+### Publication warning for unapplied pending
+
+- `build_publish_preview()` includes `pending_bulk_warnings` from
+  `summarize_pending_bulk_decisions_for_publish` when sidecar marks or reopened
+  staging are not yet applied science.
+- Canceling publication leaves science and staging unchanged. Continuing publish
+  uses the existing Core pipeline; published artifacts contain committed science
+  only (pending marks are not auto-applied). Disposable fixtures may still hit
+  publish eligibility blockers — disclosed when skipped.
+
+### GUI evidence class + limitations
+
+| Evidence | Path | Class |
+| --- | --- | --- |
+| Async integration + lifecycle | `tests/ui/test_bulk_review_sprint3_async.py` | Offscreen Qt; Gate barriers; not visible desktop |
+| Programmatic GUI smoke | `scripts/_bulk_review_sprint3_gui_smoke.py` → `docs/roadmap/_bulk_review_sprint3_gui_smoke_evidence.json` | Offscreen Qt; not visible desktop |
+| Controller workflow | `tests/ui/test_bulk_review_sprint3_workflow.py` | Qt-free / offscreen controller |
+| Mark/presentation perf | `scripts/_bulk_review_sprint3_mark_perf.py` → `docs/roadmap/_bulk_review_sprint3_mark_perf.json` | Core-only timings; local temp; NAS not measured |
+
+Explicit limitations (binding; **not** already verified as laboratory acceptance):
+
+- Offscreen / programmatic GUI verification only.
+- Synthetic eligibility patches (`patch_s9_currently_eligible`, discovery
+  eligibility shims) disclosed in tests and smoke scripts.
+- No actual visible desktop observation; no screenshots captured.
+- No eligible laboratory acceptance; no NAS performance validation.
+- Historical Windows atomic-replace `PermissionError` observations retained.
+- Historical native Qt teardown aborts retained (including Detailed Review GUI
+  process exit `-1073740791` after assertions passed).
+- Conflict resolution class/path currently embedded in the reason string for
+  certain operation-result conflicts (structured dialog fields may be empty).
+- Existing prepared-FPS preview and large-gallery scalability limitations from
+  Sprint 2 remain.
+- The complete requested end-to-end GUI workflow was covered through multiple
+  focused scenarios, but was **not** demonstrated as one uninterrupted full
+  workflow.
+- Publication warning behavior is verified. Published-artifact evidence through
+  the complete GUI workflow remains incompletely reported.
+
+### Deferred Sprint 4 / 5
+
+- **Sprint 4 — Focal Identity & Crop:** next planned sprint; **not started**.
+- **Sprint 5 — Bulk Review laboratory MVP acceptance:** not started.
+
+### Performance measurements (summary)
+
+Clarify separately (local temp; NAS not measured):
+
+| Layer | Source | Notes |
+| --- | --- | --- |
+| Decision-store persistence | `_bulk_review_sprint3_mark_perf.json` | ~8–11 ms mark; ~1.5–2.2 ms restore at 20–1000 tasks |
+| Presentation-state computation | same | ~0.2–4.8 ms rebuild (no Qt widgets) |
+| Qt card / UI refresh | smoke `mark_ui_refresh_ms` | ~2.6–2.8 ms on small gallery |
+| Filter/layout membership change | workspace + smoke | incremental `apply_card_states` when decision-only; full `set_presentation` when membership/generation changes |
+| GUI event-loop impact during delayed approve | async Gate test | event-loop ticks continue while worker is gated |
+
+Ordinary unfiltered marking does not rebuild inventory, recreate all cards,
+restart unrelated media, regenerate scientific projection, or append journal
+events (decision-generation-only card state update path).
+
+### Sprint 3 final verification evidence (retained)
+
+Retain the actual reported final verification evidence (do **not** double-count
+overlapping suites; do **not** characterize the Detailed Review GUI process exit
+as a clean pass; do **not** claim globally clean Mypy):
+
+| Suite | Assertions | Process exit |
+| --- | --- | --- |
+| Sprint 3 asynchronous (`test_bulk_review_sprint3_async.py`) | **13 passed** | **0** |
+| Sprint 3 focused (controller/workspace/workflow/presentation) | **25 passed** | **0** |
+| Sprint 1 Core 1A–1E | **170 passed** | **0** |
+| Sprint 2 gallery/playback/workspace | **39 passed** | **0** |
+| Detailed Review GUI | **34 assertions passed** | **-1073740791** (native Qt shutdown after assertions) |
+| Selected journal/WriterLock/fault/recovery | **51 passed** | **0** |
+| Publication/QC | **19 passed, 2 skipped** | **0** |
+| Responsiveness / GuiTaskRunner | **16 passed** | **0** |
+| Ruff on touched files | clean | **0** |
+| Mypy `bulk_interactive.py` | clean | **0** |
+| Targeted controller Mypy | **4 existing errors** (pandas stubs + legacy CSV untyped; not claimed clean) | non-zero |
+
+The asynchronous suite is **additive** to the 25 focused Sprint 3 tests.
+
+Preserved scenario evidence includes: actual asynchronous page/runner/worker
+execution; deterministic worker gating with continued GUI event processing;
+busy-state command rejection; actual draft close/reopen and new holder
+acquisition; old store authorization protection; whole-label confirmation under
+active filters; genuine ownership-conflict attempt and Detailed Review
+navigation; asynchronous success/failure/recovery cases; GUI Undo/Redo
+reconciliation.
+
+### Sprint 5 acceptance obligations (explicit; not yet verified)
+
+Carry the following into Sprint 5. Do **not** mark these as already verified:
+
+1. Execute the complete user-facing workflow on a genuinely eligible disposable
+   laboratory source.
+2. Verify actual visible desktop interaction and playback.
+3. Exercise draft creation, close/reopen, marking, approval, reopen/reapprove,
+   conflict resolution, Undo/Redo and publication.
+4. Inspect published scientific artifacts and verify that applied science is
+   included and unapplied pending decisions are excluded.
+5. Assess full-session approval and NAS sidecar persistence performance.
+6. Assess application shutdown and durable recovery behavior in the intended
+   laboratory environment.
+
+### Sprint 3 acceptance status
+
+**Architecturally accepted and complete after integration** against baseline
+`407aa599…`. Final verification evidence is recorded above and in
+`tests/ui/test_bulk_review_sprint3_async.py`. Do **not** mark the entire Bulk
+Review MVP complete. **Sprint 4 — Focal Identity & Crop** is next planned and
+**not started**. Do **not** begin Sprint 4 from this note.
+
+---
+
 ## 13. Validation notes
 
 ### Final Increment 1E / Sprint 1 Core verification evidence
@@ -940,14 +1224,15 @@ NAS performance at this closure.
 
 - No eligible end-to-end laboratory validation for bulk review.
 - No measured NAS / shared-filesystem performance.
-- Sprint 2 provides read-only Bulk GUI + shared-scheduler playback only;
-  interactive decision wiring, crop, and focal overlays remain deferred
-  (Sprints 3–4). Visible desktop / laboratory acceptance remains Sprint 5.
+- Sprint 2 provides read-only Bulk GUI + shared-scheduler playback;
+  Sprint 3 interactive bulk decision wiring is complete (§12C). Focal
+  crop/overlays (Sprint 4) and visible desktop / laboratory acceptance
+  (Sprint 5) remain deferred.
 - Synthetic fixture sizes remain much smaller than full laboratory sessions.
 - Callers must discard/reopen `BulkDecisionStore` after WriterLock release/reacquire; stale instances remain bound to the prior authorizing `holder_id`.
-- Future Bulk Review controller (Sprint 3) must invoke
-  `reconcile_bulk_decisions_after_cursor_move` after relevant cursor moves
-  before presenting editable Bulk Review state.
+- Sprint 3 controller wiring invokes `reconcile_bulk_decisions_after_cursor_move`
+  after relevant cursor moves (see §12C); laboratory-scale validation remains
+  deferred.
 
 ### Sprint 1 Core completion record
 
@@ -968,12 +1253,15 @@ Completed Bulk Review Core provides:
 - Scoped equivalent batch regeneration
 - Existing publication compatibility
 
-**Not complete:** entire Bulk Review MVP; Interactive Bulk Review UI
-(Sprint 3 — next planned, not started); Focal Identity/Crop (Sprint 4);
-laboratory MVP acceptance (Sprint 5); Product Quality Sprint 4.
+**Not complete:** entire Bulk Review MVP; Focal Identity/Crop (Sprint 4 —
+next planned, not started); laboratory MVP acceptance (Sprint 5; see §12C
+acceptance obligations); Product Quality Sprint 4.
 
 **Sprint 2 complete separately:** animated read-only label gallery with
 accepted shared-scheduler elapsed-time playback (see §12B).
+
+**Sprint 3 complete separately:** interactive bulk marking/approval/async
+GUI wiring (see §12C).
 
 ---
 
