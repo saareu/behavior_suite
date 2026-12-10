@@ -4,6 +4,16 @@ Uses SyncMap + PreparedFrameAccessor. Playback is visibility-driven: only
 visible cards decode, concurrency is capped, queues are bounded, and source
 switches invalidate in-flight work via generation tokens. Never writes science
 or journal artifacts and never eagerly encodes GIF/MP4.
+
+Playback policy (Sprint 2 correction):
+- A monotonic playback clock (or injected test clock) selects the desired clip
+  position in prepared-video time using ``GalleryPreviewPlan.source_fps``.
+- The page timer (~120 ms) only decides when to sample that clock and attempt a
+  display update; completed decode jobs do not advance the playhead.
+- Only the latest relevant prepared index is requested (missed source frames are
+  skipped, not queued). Looping stays inside the padded prepared clip bounds.
+- Completion must not re-enqueue the same prepared index; that previously
+  stalled single-card / hover / low-concurrency playback.
 """
 
 from __future__ import annotations
@@ -30,6 +40,7 @@ from behavioral_review.gallery import GalleryCard, GalleryPreviewPlan
 from behavioral_review.video import FrameReader, PreparedFrameAccessor
 
 PreviewCallback = Callable[["GalleryPreviewFrame"], None]
+ClockFn = Callable[[], float]
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,10 +79,17 @@ class _CardPlaybackState:
     cursor_prepared_idx: int | None = None
     last_emitted_prepared_idx: int | None = None
     in_flight: bool = False
+    # Elapsed-time playback clock (excludes periods while not visible / paused).
+    playback_elapsed_sec: float = 0.0
+    playback_running_since: float | None = None
+    last_decode_error_at: float | None = None
 
 
 class GalleryPreviewScheduler:
     """Visibility-driven looping preview decode with bounded workers/queues."""
+
+    # Minimum delay before re-requesting a card after a decode failure.
+    _DECODE_FAILURE_BACKOFF_SEC = 0.12
 
     def __init__(
         self,
@@ -82,6 +100,7 @@ class GalleryPreviewScheduler:
         cache_size: int = 32,
         frame_reader: FrameReader | None = None,
         source_token: str | None = None,
+        clock: ClockFn | None = None,
     ) -> None:
         if (
             isinstance(max_concurrent, bool)
@@ -120,6 +139,7 @@ class GalleryPreviewScheduler:
         self._futures: dict[str, Future[GalleryPreviewFrame]] = {}
         self._callback: PreviewCallback | None = None
         self._closed = False
+        self._clock: ClockFn = clock if clock is not None else time.monotonic
 
     @property
     def video_path(self) -> Path:
@@ -165,18 +185,29 @@ class GalleryPreviewScheduler:
                         cursor_prepared_idx=card.preview_plan.first_visible_prepared_frame_idx,
                     )
                 else:
+                    plan_changed = (
+                        existing.plan.first_visible_prepared_frame_idx
+                        != card.preview_plan.first_visible_prepared_frame_idx
+                        or existing.plan.last_visible_prepared_frame_idx
+                        != card.preview_plan.last_visible_prepared_frame_idx
+                        or existing.plan.source_fps != card.preview_plan.source_fps
+                        or existing.bout_id != card.bout_id
+                    )
                     existing.plan = card.preview_plan
                     existing.bout_id = card.bout_id
-                    if existing.cursor_prepared_idx is None:
+                    if existing.cursor_prepared_idx is None or plan_changed:
                         existing.cursor_prepared_idx = (
                             card.preview_plan.first_visible_prepared_frame_idx
                         )
+                    if plan_changed:
+                        self._reset_playback_locked(existing)
 
     def set_visible_card_ids(self, card_ids: Sequence[str]) -> None:
         """Mark visible cards; release resources for cards that leave view."""
 
         with self._lock:
             self._assert_open()
+            now = float(self._clock())
             wanted = [str(cid) for cid in card_ids if str(cid) in self._cards]
             wanted_set = set(wanted)
             self._visible_order = wanted
@@ -184,37 +215,69 @@ class GalleryPreviewScheduler:
                 was_visible = state.visible
                 state.visible = card_id in wanted_set
                 if was_visible and not state.visible:
+                    self._freeze_playback_locked(state, now=now)
                     state.in_flight = False
                     state.last_emitted_prepared_idx = None
                     fut = self._futures.pop(card_id, None)
                     if fut is not None:
                         fut.cancel()
                     self._pending_set.discard(card_id)
+                elif (not was_visible) and state.visible:
+                    # Resume from frozen elapsed (pause) or continue a prior
+                    # hover/offscreen freeze. Deterministic: paused wall time
+                    # is never counted while invisible.
+                    self._resume_playback_locked(state, now=now)
             self._pending.clear()
             self._pending_set.clear()
             for card_id in wanted:
-                if not self._cards[card_id].in_flight:
-                    self._enqueue_locked(card_id)
+                state = self._cards[card_id]
+                if state.in_flight:
+                    continue
+                # Seed the latest relevant index for the current clock.
+                desired = self._desired_prepared_idx_locked(state, now=now)
+                state.cursor_prepared_idx = desired
+                if (
+                    state.last_emitted_prepared_idx is not None
+                    and desired == state.last_emitted_prepared_idx
+                ):
+                    continue
+                self._enqueue_locked(card_id)
             self._pump_locked()
 
     def tick(self) -> list[GalleryPreviewFrame]:
-        """Advance visible looping cursors and schedule bounded decode work."""
+        """Sample playback clocks and schedule bounded latest-frame decode work."""
 
         with self._lock:
             self._assert_open()
+            now = float(self._clock())
             for card_id in self._visible_order:
                 state = self._cards.get(card_id)
                 if state is None or not state.visible:
                     continue
                 if state.in_flight:
                     continue
-                state.cursor_prepared_idx = self._next_prepared_idx(state)
+                if self._decode_failure_blocked_locked(state, now=now):
+                    continue
+                desired = self._desired_prepared_idx_locked(state, now=now)
+                state.cursor_prepared_idx = desired
+                # Latest-relevant only: do not enqueue duplicate work for the
+                # frame already shown. Single-frame clips stay visually static.
+                if (
+                    state.last_emitted_prepared_idx is not None
+                    and desired == state.last_emitted_prepared_idx
+                ):
+                    continue
                 self._enqueue_locked(card_id)
             self._pump_locked()
         return self.drain_completed()
 
     def drain_completed(self) -> list[GalleryPreviewFrame]:
-        """Collect finished futures; reject stale generation/source tokens."""
+        """Collect finished futures; reject stale generation/source tokens.
+
+        Completion clears ``in_flight`` but does **not** re-enqueue the same
+        prepared index. Advancement is owned by ``tick()`` / visibility seeding
+        via the elapsed-time playback clock.
+        """
 
         done: list[tuple[str, Future[GalleryPreviewFrame]]] = []
         with self._lock:
@@ -227,6 +290,7 @@ class GalleryPreviewScheduler:
             callback = self._callback
             generation = self._generation
             source_token = self._source_token
+            now = float(self._clock())
         for card_id, fut in done:
             try:
                 frame = fut.result()
@@ -235,6 +299,7 @@ class GalleryPreviewScheduler:
                     state = self._cards.get(card_id)
                     if state is not None:
                         state.in_flight = False
+                        state.last_decode_error_at = now
                     self._rejected_stale_count += 1
                 frame = GalleryPreviewFrame(
                     request=GalleryPreviewRequest(
@@ -259,8 +324,12 @@ class GalleryPreviewScheduler:
                 state = self._cards.get(card_id)
                 if state is not None:
                     state.in_flight = False
-                    if state.visible:
-                        self._enqueue_locked(card_id)
+                    if frame.error:
+                        state.last_decode_error_at = float(self._clock())
+                    elif accepted is not None and accepted.ok:
+                        state.last_decode_error_at = None
+                # Do not re-enqueue here: that kept in_flight set and prevented
+                # tick() from advancing under low concurrency.
                 self._pump_locked()
         return frames
 
@@ -283,6 +352,7 @@ class GalleryPreviewScheduler:
                 state.visible = False
                 state.last_emitted_prepared_idx = None
                 state.cursor_prepared_idx = state.plan.first_visible_prepared_frame_idx
+                self._reset_playback_locked(state)
             self._visible_order = []
             self._accessor.clear_cache()
             return self._generation
@@ -318,7 +388,26 @@ class GalleryPreviewScheduler:
                 "completed_count": self._completed_count,
                 "rejected_stale_count": self._rejected_stale_count,
                 "cache": self._accessor.cache_stats(),
+                "playback_policy": "elapsed_time_prepared_fps",
             }
+
+    def playback_elapsed_sec(self, card_id: str) -> float | None:
+        """Return the current playback elapsed time for tests / diagnostics."""
+
+        with self._lock:
+            state = self._cards.get(str(card_id))
+            if state is None:
+                return None
+            return self._playback_elapsed_locked(state, now=float(self._clock()))
+
+    def desired_prepared_idx(self, card_id: str) -> int | None:
+        """Return the clock-mapped prepared index for tests / diagnostics."""
+
+        with self._lock:
+            state = self._cards.get(str(card_id))
+            if state is None:
+                return None
+            return self._desired_prepared_idx_locked(state, now=float(self._clock()))
 
     def _accept_frame(self, frame: GalleryPreviewFrame) -> GalleryPreviewFrame | None:
         with self._lock:
@@ -338,6 +427,9 @@ class GalleryPreviewScheduler:
             if frame.image_bgr is None and frame.error is None:
                 self._rejected_stale_count += 1
                 return None
+            if frame.error:
+                self._completed_count += 1
+                return frame
             state.last_emitted_prepared_idx = frame.request.prepared_frame_idx
             self._completed_count += 1
             return frame
@@ -436,15 +528,72 @@ class GalleryPreviewScheduler:
                 error=str(exc),
             )
 
-    def _next_prepared_idx(self, state: _CardPlaybackState) -> int:
+    def _playback_elapsed_locked(
+        self, state: _CardPlaybackState, *, now: float
+    ) -> float:
+        elapsed = float(state.playback_elapsed_sec)
+        if state.playback_running_since is not None:
+            elapsed += max(0.0, float(now) - float(state.playback_running_since))
+        return elapsed
+
+    def _desired_prepared_idx_locked(
+        self, state: _CardPlaybackState, *, now: float
+    ) -> int:
+        """Map playback elapsed time → prepared index inside padded clip bounds.
+
+        Uses ``plan.source_fps`` (prepared-video FPS), not dense sample rate.
+        Lower display refresh skips source frames rather than slowing motion.
+        """
+
         plan = state.plan
-        cur = state.cursor_prepared_idx
-        if cur is None:
-            return plan.first_visible_prepared_frame_idx
-        nxt = int(cur) + 1
-        if nxt > plan.last_visible_prepared_frame_idx:
-            return plan.first_visible_prepared_frame_idx
-        return nxt
+        first = int(plan.first_visible_prepared_frame_idx)
+        last = int(plan.last_visible_prepared_frame_idx)
+        if last <= first:
+            return first
+        n_frames = last - first + 1
+        fps = float(plan.source_fps)
+        if fps <= 0.0:
+            fps = 30.0
+        elapsed = self._playback_elapsed_locked(state, now=now)
+        duration = n_frames / fps
+        if duration <= 0.0:
+            return first
+        # Loop within approved padded clip bounds.
+        pos = elapsed % duration
+        offset = int(pos * fps)
+        if offset >= n_frames:
+            offset = n_frames - 1
+        if offset < 0:
+            offset = 0
+        return first + offset
+
+    def _freeze_playback_locked(
+        self, state: _CardPlaybackState, *, now: float
+    ) -> None:
+        if state.playback_running_since is not None:
+            state.playback_elapsed_sec = self._playback_elapsed_locked(
+                state, now=now
+            )
+            state.playback_running_since = None
+
+    def _resume_playback_locked(
+        self, state: _CardPlaybackState, *, now: float
+    ) -> None:
+        if state.playback_running_since is None:
+            state.playback_running_since = float(now)
+
+    def _reset_playback_locked(self, state: _CardPlaybackState) -> None:
+        state.playback_elapsed_sec = 0.0
+        state.playback_running_since = None
+        state.last_decode_error_at = None
+        state.last_emitted_prepared_idx = None
+
+    def _decode_failure_blocked_locked(
+        self, state: _CardPlaybackState, *, now: float
+    ) -> bool:
+        if state.last_decode_error_at is None:
+            return False
+        return (float(now) - float(state.last_decode_error_at)) < self._DECODE_FAILURE_BACKOFF_SEC
 
     def _drop_card_locked(self, card_id: str) -> None:
         fut = self._futures.pop(card_id, None)

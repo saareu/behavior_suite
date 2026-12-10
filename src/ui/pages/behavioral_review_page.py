@@ -35,6 +35,11 @@ from PySide6.QtWidgets import (
 )
 
 from behavioral_review import (
+    BULK_GALLERY_PLAYBACK_AUTOPLAY,
+    BULK_GALLERY_PLAYBACK_HOVER,
+    BULK_GALLERY_SORT_DURATION_ASC,
+    BULK_GALLERY_SORT_DURATION_DESC,
+    BULK_GALLERY_SORT_TIME,
     CHANNEL_CONTACT,
     CHANNEL_EXCLUSIVE,
     CHANNEL_SIDE_BY_SIDE,
@@ -52,10 +57,12 @@ from behavioral_review import (
     BehavioralReviewError,
     EditingError,
     ReviewedPublicationResult,
+    display_label_for_behavior,
 )
 from behavioral_review.contracts import REVIEW_TARGET_FPS
 from ui.controllers.behavioral_review_controller import (
     GALLERY_EDIT_REQUIRES_DRAFT_MESSAGE,
+    VIEW_MODE_BULK,
     VIEW_MODE_GALLERY,
     VIEW_MODE_TIMELINE,
     BehavioralReviewController,
@@ -84,6 +91,10 @@ from ui.tasks import (
     format_pipeline_progress,
 )
 from ui.widgets.bout_gallery_view import BoutGalleryView
+from ui.widgets.bulk_label_gallery_view import (
+    BulkExpandedPreviewDialog,
+    BulkLabelGalleryView,
+)
 from ui.widgets.ethogram_timeline_view import EthogramTimelineView
 from ui.widgets.pose_video_view import PoseVideoView
 from ui.workspace.page_binding import request_shared_session
@@ -162,6 +173,7 @@ class BehavioralReviewPage(QWidget):
         self._gallery_preview_timer.setInterval(_GALLERY_PREVIEW_TICK_MS)
         self._gallery_preview_timer.timeout.connect(self._on_gallery_preview_tick)
         self._gallery_surface_closed = False
+        self._bulk_expanded_dialog: BulkExpandedPreviewDialog | None = None
         self.refresh_from_state()
 
     def closeEvent(self, event) -> None:  # noqa: N802
@@ -173,6 +185,7 @@ class BehavioralReviewPage(QWidget):
         """Stop preview timer/workers before this page or its cards are destroyed."""
 
         self._gallery_surface_closed = True
+        self._close_bulk_expanded_dialog()
         self._gallery_preview_timer.stop()
         self.controller.shutdown_gallery_previews()
 
@@ -461,23 +474,28 @@ class BehavioralReviewPage(QWidget):
         bouts_layout.addLayout(filter_row)
         bouts_layout.addWidget(self.bout_table)
 
-        # Timeline vs Gallery mode (inspection surface only; editing MODE stays
-        # on the right rail). Gallery is read-only and never creates drafts.
+        # Timeline / Detailed Gallery / Bulk Review (inspection surfaces).
+        # Bulk Review is read-only presentation and never creates drafts or
+        # mutates scientific state (Sprint 2).
         view_mode_row = QHBoxLayout()
-        self.timeline_mode_radio = QRadioButton("Timeline")
-        self.gallery_mode_radio = QRadioButton("Gallery")
+        self.timeline_mode_radio = QRadioButton("Detailed Timeline")
+        self.gallery_mode_radio = QRadioButton("Detailed Gallery")
+        self.bulk_mode_radio = QRadioButton("Bulk Review")
         self.timeline_mode_radio.setChecked(True)
         self.view_mode_group = QButtonGroup(self)
         self.view_mode_group.addButton(self.timeline_mode_radio)
         self.view_mode_group.addButton(self.gallery_mode_radio)
-        # Both radios must connect: QRadioButton.toggled(False) is ignored by
-        # `_view_mode_toggled`, so Gallery selection only fires when Gallery
+        self.view_mode_group.addButton(self.bulk_mode_radio)
+        # Each radio must connect: QRadioButton.toggled(False) is ignored by
+        # `_view_mode_toggled`, so selection only fires when the chosen radio
         # itself emits toggled(True).
         self.timeline_mode_radio.toggled.connect(self._view_mode_toggled)
         self.gallery_mode_radio.toggled.connect(self._view_mode_toggled)
+        self.bulk_mode_radio.toggled.connect(self._view_mode_toggled)
         view_mode_row.addWidget(QLabel("View"))
         view_mode_row.addWidget(self.timeline_mode_radio)
         view_mode_row.addWidget(self.gallery_mode_radio)
+        view_mode_row.addWidget(self.bulk_mode_radio)
         view_mode_row.addStretch(1)
 
         timeline_page = QWidget()
@@ -575,9 +593,81 @@ class BehavioralReviewPage(QWidget):
         gallery_layout.addLayout(gallery_actions)
         gallery_layout.addWidget(self.gallery_view, 1)
 
+        bulk_group = QGroupBox(
+            "Bulk Review gallery (immutable automated inventory; read-only)"
+        )
+        bulk_layout = QVBoxLayout(bulk_group)
+        bulk_controls = QHBoxLayout()
+        self.bulk_behavior_combo = QComboBox()
+        self.bulk_behavior_combo.currentIndexChanged.connect(
+            self._bulk_controls_changed
+        )
+        self.bulk_task_count_label = QLabel("Tasks: 0")
+        self.bulk_focal_combo = QComboBox()
+        self.bulk_focal_combo.addItem("Both mice", None)
+        self.bulk_focal_combo.currentIndexChanged.connect(self._bulk_controls_changed)
+        self.bulk_sort_combo = QComboBox()
+        self.bulk_sort_combo.addItem("Chronological", BULK_GALLERY_SORT_TIME)
+        self.bulk_sort_combo.addItem(
+            "Duration descending", BULK_GALLERY_SORT_DURATION_DESC
+        )
+        self.bulk_sort_combo.addItem(
+            "Duration ascending", BULK_GALLERY_SORT_DURATION_ASC
+        )
+        self.bulk_sort_combo.currentIndexChanged.connect(self._bulk_controls_changed)
+        self.bulk_density_spin = QSpinBox()
+        self.bulk_density_spin.setRange(1, 8)
+        self.bulk_density_spin.setValue(3)
+        self.bulk_density_spin.setToolTip(
+            "Approximate card columns (narrow windows may wrap)."
+        )
+        self.bulk_density_spin.valueChanged.connect(self._bulk_density_changed)
+        bulk_controls.addWidget(QLabel("Behavior"))
+        bulk_controls.addWidget(self.bulk_behavior_combo)
+        bulk_controls.addWidget(self.bulk_task_count_label)
+        bulk_controls.addWidget(QLabel("Focal"))
+        bulk_controls.addWidget(self.bulk_focal_combo)
+        bulk_controls.addWidget(QLabel("Sort"))
+        bulk_controls.addWidget(self.bulk_sort_combo)
+        bulk_controls.addWidget(QLabel("Columns"))
+        bulk_controls.addWidget(self.bulk_density_spin)
+        bulk_controls.addStretch(1)
+        bulk_playback = QHBoxLayout()
+        self.bulk_autoplay_radio = QRadioButton("Autoplay visible")
+        self.bulk_hover_radio = QRadioButton("Hover to play")
+        self.bulk_autoplay_radio.setChecked(True)
+        self.bulk_playback_group = QButtonGroup(self)
+        self.bulk_playback_group.addButton(self.bulk_autoplay_radio)
+        self.bulk_playback_group.addButton(self.bulk_hover_radio)
+        self.bulk_autoplay_radio.toggled.connect(self._bulk_playback_mode_toggled)
+        self.bulk_hover_radio.toggled.connect(self._bulk_playback_mode_toggled)
+        self.bulk_pause_button = QPushButton("Pause")
+        self.bulk_pause_button.setCheckable(True)
+        self.bulk_pause_button.toggled.connect(self._bulk_pause_toggled)
+        bulk_playback.addWidget(self.bulk_autoplay_radio)
+        bulk_playback.addWidget(self.bulk_hover_radio)
+        bulk_playback.addWidget(self.bulk_pause_button)
+        bulk_playback.addStretch(1)
+        self.bulk_status_label = QLabel(
+            "Select an eligible S9 source to inspect bulk inventory."
+        )
+        self.bulk_status_label.setWordWrap(True)
+        self.bulk_gallery_view = BulkLabelGalleryView()
+        self.bulk_gallery_view.card_selected.connect(self._bulk_card_selected)
+        self.bulk_gallery_view.expand_requested.connect(self._bulk_expand_card)
+        self.bulk_gallery_view.hover_card_changed.connect(self._bulk_hover_changed)
+        self.bulk_gallery_view.visible_cards_changed.connect(
+            self._bulk_visible_cards_changed
+        )
+        bulk_layout.addLayout(bulk_controls)
+        bulk_layout.addLayout(bulk_playback)
+        bulk_layout.addWidget(self.bulk_status_label)
+        bulk_layout.addWidget(self.bulk_gallery_view, 1)
+
         self.view_stack = QStackedWidget()
         self.view_stack.addWidget(timeline_page)
         self.view_stack.addWidget(gallery_group)
+        self.view_stack.addWidget(bulk_group)
 
         evidence_group = QGroupBox("Evidence / provenance / reconstruction")
         evidence_layout = QVBoxLayout(evidence_group)
@@ -1425,11 +1515,17 @@ class BehavioralReviewPage(QWidget):
     def _start_gallery_previews(self) -> None:
         if self._gallery_surface_closed:
             return
-        if self.controller.state.view_mode != VIEW_MODE_GALLERY:
+        if self.controller.state.view_mode not in {VIEW_MODE_GALLERY, VIEW_MODE_BULK}:
             return
         if self.controller.state.editing_session is None:
             return
         if self.controller.state.gallery_preview_scheduler is None:
+            return
+        if (
+            self.controller.state.view_mode == VIEW_MODE_BULK
+            and self.controller.state.bulk_playback_paused
+            and self.controller.state.bulk_expanded_card_id is None
+        ):
             return
         if not self._gallery_preview_timer.isActive():
             self._gallery_preview_timer.start()
@@ -2132,11 +2228,22 @@ class BehavioralReviewPage(QWidget):
     def _sync_view_mode_controls(self) -> None:
         state = self.controller.state
         want_gallery = state.view_mode == VIEW_MODE_GALLERY
-        with _signals_blocked(self.timeline_mode_radio, self.gallery_mode_radio):
+        want_bulk = state.view_mode == VIEW_MODE_BULK
+        with _signals_blocked(
+            self.timeline_mode_radio,
+            self.gallery_mode_radio,
+            self.bulk_mode_radio,
+        ):
             self.gallery_mode_radio.setChecked(want_gallery)
-            self.timeline_mode_radio.setChecked(not want_gallery)
-        self.view_stack.setCurrentIndex(1 if want_gallery else 0)
-        if want_gallery:
+            self.bulk_mode_radio.setChecked(want_bulk)
+            self.timeline_mode_radio.setChecked(not want_gallery and not want_bulk)
+        if want_bulk:
+            self.view_stack.setCurrentIndex(2)
+        elif want_gallery:
+            self.view_stack.setCurrentIndex(1)
+        else:
+            self.view_stack.setCurrentIndex(0)
+        if want_gallery or want_bulk:
             self._start_gallery_previews()
         else:
             self._stop_gallery_previews()
@@ -2179,6 +2286,113 @@ class BehavioralReviewPage(QWidget):
             self._update_gallery_action_enabled()
         else:
             self.gallery_view.set_selected_cards(state.gallery_selected_card_ids)
+        self._sync_bulk_from_state()
+
+    def _sync_bulk_from_state(self) -> None:
+        state = self.controller.state
+        with _signals_blocked(
+            self.bulk_behavior_combo,
+            self.bulk_focal_combo,
+            self.bulk_sort_combo,
+            self.bulk_density_spin,
+            self.bulk_autoplay_radio,
+            self.bulk_hover_radio,
+            self.bulk_pause_button,
+        ):
+            presentation = state.bulk_presentation
+            inventory = state.bulk_inventory
+            self.bulk_behavior_combo.clear()
+            labels = (
+                presentation.available_labels
+                if presentation is not None
+                else (inventory.available_labels if inventory is not None else ())
+            )
+            for label in labels:
+                self.bulk_behavior_combo.addItem(
+                    display_label_for_behavior(label), str(label)
+                )
+            if state.bulk_behavior_name:
+                idx = self.bulk_behavior_combo.findData(str(state.bulk_behavior_name))
+                if idx >= 0:
+                    self.bulk_behavior_combo.setCurrentIndex(idx)
+            focals = (
+                presentation.available_focal_ids
+                if presentation is not None
+                else (inventory.available_focal_ids if inventory is not None else ())
+            )
+            self.bulk_focal_combo.clear()
+            self.bulk_focal_combo.addItem("Both mice", None)
+            for focal in focals:
+                self.bulk_focal_combo.addItem(f"focal {focal}", int(focal))
+            if state.bulk_focal_filter is not None:
+                idx = self.bulk_focal_combo.findData(int(state.bulk_focal_filter))
+                if idx >= 0:
+                    self.bulk_focal_combo.setCurrentIndex(idx)
+            sort_idx = self.bulk_sort_combo.findData(str(state.bulk_sort))
+            if sort_idx >= 0:
+                self.bulk_sort_combo.setCurrentIndex(sort_idx)
+            self.bulk_density_spin.setValue(int(state.bulk_columns))
+            self.bulk_autoplay_radio.setChecked(
+                state.bulk_playback_mode == BULK_GALLERY_PLAYBACK_AUTOPLAY
+            )
+            self.bulk_hover_radio.setChecked(
+                state.bulk_playback_mode == BULK_GALLERY_PLAYBACK_HOVER
+            )
+            self.bulk_pause_button.setChecked(bool(state.bulk_playback_paused))
+            self.bulk_pause_button.setText(
+                "Resume" if state.bulk_playback_paused else "Pause"
+            )
+            label_count = (
+                presentation.label_task_count if presentation is not None else 0
+            )
+            shown = (
+                presentation.displayed_task_count if presentation is not None else 0
+            )
+            self.bulk_task_count_label.setText(
+                f"Tasks: {shown} shown / {label_count} in label"
+            )
+            self.bulk_status_label.setText(self._bulk_status_text(state))
+
+        if state.view_mode == VIEW_MODE_BULK:
+            if state.bulk_presentation is None and state.editing_session is not None:
+                try:
+                    self.controller.refresh_bulk_gallery()
+                except BehavioralReviewUiError as exc:
+                    self.status_message.emit(str(exc))
+            self.bulk_gallery_view.set_columns(int(state.bulk_columns))
+            self.bulk_gallery_view.set_presentation(
+                self.controller.state.bulk_presentation,
+                selected_card_id=state.bulk_selected_card_id,
+            )
+            if not state.bulk_playback_paused:
+                self._start_gallery_previews()
+
+    def _bulk_status_text(self, state) -> str:
+        if state.editing_session is None:
+            return "Select an eligible S9 source to inspect bulk inventory."
+        reason = state.bulk_empty_reason
+        if reason == "missing_prepared_video":
+            return "Prepared video unavailable; task inventory remains listed."
+        if reason == "no_reviewable_behavior":
+            return "No reviewable exclusive behaviors in this source inventory."
+        if reason == "no_tasks_matching_filter":
+            return "No tasks match the current focal filter."
+        if reason == "label_not_in_inventory":
+            return "Selected behavior is not present in this inventory."
+        if not state.bulk_video_available:
+            return "Prepared video unavailable; previews disabled."
+        presentation = state.bulk_presentation
+        if presentation is None:
+            return "Bulk Review ready."
+        if presentation.mapping_errors:
+            return (
+                f"{len(presentation.mapping_errors)} clip mapping warning(s); "
+                "tasks remain listed. Read-only inspection."
+            )
+        return (
+            "Read-only Bulk Review · immutable automated inventory · "
+            "no scientific edits in Sprint 2."
+        )
 
     def _rebuild_gallery_filter_combos(self, index) -> None:
         self.gallery_focal_combo.clear()
@@ -2195,14 +2409,17 @@ class BehavioralReviewPage(QWidget):
     def _view_mode_toggled(self, checked: bool) -> None:
         if self._syncing_widgets or not checked:
             return
-        mode = (
-            VIEW_MODE_GALLERY
-            if self.gallery_mode_radio.isChecked()
-            else VIEW_MODE_TIMELINE
-        )
+        if self.bulk_mode_radio.isChecked():
+            mode = VIEW_MODE_BULK
+        elif self.gallery_mode_radio.isChecked():
+            mode = VIEW_MODE_GALLERY
+        else:
+            mode = VIEW_MODE_TIMELINE
         if mode == self.controller.state.view_mode:
-            # Radios already agree with controller; avoid a redundant gallery rebuild.
+            # Radios already agree with controller; avoid a redundant rebuild.
             return
+        if mode != VIEW_MODE_BULK:
+            self._close_bulk_expanded_dialog()
         try:
             self.controller.set_view_mode(mode)
         except BehavioralReviewUiError as exc:
@@ -2214,6 +2431,11 @@ class BehavioralReviewPage(QWidget):
             self.status_message.emit(
                 "Gallery A2: exclusive bout browser; working-draft Accept/Reject "
                 "requires explicit editing mode + draft."
+            )
+        elif mode == VIEW_MODE_BULK:
+            self.status_message.emit(
+                "Bulk Review: read-only animated label gallery over the complete "
+                "immutable automated inventory."
             )
 
     def _gallery_source_changed(self) -> None:
@@ -2383,11 +2605,157 @@ class BehavioralReviewPage(QWidget):
         self.controller.set_gallery_visible_cards([str(x) for x in ids])
         self._start_gallery_previews()
 
+    def _bulk_controls_changed(self) -> None:
+        if self._syncing_widgets:
+            return
+        behavior = self.bulk_behavior_combo.currentData()
+        focal = self.bulk_focal_combo.currentData()
+        sort = self.bulk_sort_combo.currentData()
+        try:
+            if behavior != self.controller.state.bulk_behavior_name:
+                self.controller.set_bulk_behavior(
+                    str(behavior) if behavior is not None else None
+                )
+            if focal != self.controller.state.bulk_focal_filter:
+                self.controller.set_bulk_focal_filter(
+                    int(focal) if focal is not None else None
+                )
+            if sort is not None and str(sort) != self.controller.state.bulk_sort:
+                self.controller.set_bulk_sort(str(sort))
+        except BehavioralReviewUiError as exc:
+            self.status_message.emit(str(exc))
+            self._sync_bulk_from_state()
+            return
+        self._sync_bulk_from_state()
+
+    def _bulk_density_changed(self, value: int) -> None:
+        if self._syncing_widgets:
+            return
+        columns = self.controller.set_bulk_columns(int(value))
+        self.bulk_gallery_view.set_columns(columns)
+
+    def _bulk_playback_mode_toggled(self, checked: bool) -> None:
+        if self._syncing_widgets or not checked:
+            return
+        mode = (
+            BULK_GALLERY_PLAYBACK_HOVER
+            if self.bulk_hover_radio.isChecked()
+            else BULK_GALLERY_PLAYBACK_AUTOPLAY
+        )
+        try:
+            self.controller.set_bulk_playback_mode(mode)
+        except BehavioralReviewUiError as exc:
+            self.status_message.emit(str(exc))
+            return
+        # Re-apply visibility under the new playback policy.
+        self.controller.set_gallery_visible_cards(
+            list(self.bulk_gallery_view.visible_card_ids())
+        )
+        if not self.controller.state.bulk_playback_paused:
+            self._start_gallery_previews()
+
+    def _bulk_pause_toggled(self, paused: bool) -> None:
+        if self._syncing_widgets:
+            return
+        self.controller.set_bulk_playback_paused(bool(paused))
+        self.bulk_pause_button.setText("Resume" if paused else "Pause")
+        if paused:
+            self._gallery_preview_timer.stop()
+        else:
+            self.controller.set_gallery_visible_cards(
+                list(self.bulk_gallery_view.visible_card_ids())
+            )
+            self._start_gallery_previews()
+
+    def _bulk_card_selected(self, card_id: str) -> None:
+        self.controller.set_bulk_selected_card(str(card_id))
+
+    def _bulk_hover_changed(self, card_id: object) -> None:
+        if self._gallery_surface_closed:
+            return
+        if self.controller.state.view_mode != VIEW_MODE_BULK:
+            return
+        hovered = str(card_id) if card_id else None
+        self.controller.set_bulk_hovered_card(hovered)
+        self.controller.set_gallery_visible_cards(
+            list(self.bulk_gallery_view.visible_card_ids())
+        )
+        if (
+            self.controller.state.bulk_playback_mode == BULK_GALLERY_PLAYBACK_HOVER
+            and not self.controller.state.bulk_playback_paused
+        ):
+            self._start_gallery_previews()
+
+    def _bulk_visible_cards_changed(self, card_ids: object) -> None:
+        if self._gallery_surface_closed:
+            return
+        if self.controller.state.view_mode != VIEW_MODE_BULK:
+            return
+        ids = tuple(card_ids) if isinstance(card_ids, (list, tuple)) else ()
+        self.controller.set_gallery_visible_cards([str(x) for x in ids])
+        self._start_gallery_previews()
+
+    def _bulk_expand_card(self, card_id: str) -> None:
+        presentation = self.controller.state.bulk_presentation
+        if presentation is None:
+            return
+        try:
+            binding = presentation.binding_for_card(str(card_id))
+        except Exception as exc:  # noqa: BLE001
+            self.status_message.emit(str(exc))
+            return
+        self._close_bulk_expanded_dialog()
+        self.controller.set_bulk_expanded_card(binding.card_id)
+        preview_clip_duration_sec = None
+        preview_pad_sec = (
+            float(presentation.preview_pad_sec)
+            if presentation.preview_pad_sec is not None
+            else None
+        )
+        if presentation.gallery_index is not None:
+            for card in presentation.gallery_index.cards:
+                if card.card_id == binding.card_id:
+                    plan = card.preview_plan
+                    if plan.source_fps > 0 and plan.clip_frame_count > 0:
+                        preview_clip_duration_sec = (
+                            float(plan.clip_frame_count) / float(plan.source_fps)
+                        )
+                    break
+        dialog = BulkExpandedPreviewDialog(
+            binding,
+            parent=self,
+            preview_pad_sec=preview_pad_sec,
+            preview_clip_duration_sec=preview_clip_duration_sec,
+        )
+        dialog.finished.connect(self._bulk_expanded_closed)
+        self._bulk_expanded_dialog = dialog
+        self.controller.set_gallery_visible_cards(
+            list(self.bulk_gallery_view.visible_card_ids())
+        )
+        self._start_gallery_previews()
+        dialog.show()
+
+    def _bulk_expanded_closed(self, *_args: object) -> None:
+        self.controller.set_bulk_expanded_card(None)
+        self._bulk_expanded_dialog = None
+        if self.controller.state.view_mode == VIEW_MODE_BULK:
+            self.controller.set_gallery_visible_cards(
+                list(self.bulk_gallery_view.visible_card_ids())
+            )
+
+    def _close_bulk_expanded_dialog(self) -> None:
+        dialog = self._bulk_expanded_dialog
+        self._bulk_expanded_dialog = None
+        self.controller.set_bulk_expanded_card(None)
+        if dialog is not None:
+            dialog.close()
+
     def _on_gallery_preview_tick(self) -> None:
         if self._gallery_surface_closed:
             self._gallery_preview_timer.stop()
             return
-        if self.controller.state.view_mode != VIEW_MODE_GALLERY:
+        mode = self.controller.state.view_mode
+        if mode not in {VIEW_MODE_GALLERY, VIEW_MODE_BULK}:
             self._stop_gallery_previews()
             return
         if self.controller.state.gallery_preview_scheduler is None:
@@ -2397,10 +2765,16 @@ class BehavioralReviewPage(QWidget):
         for frame in frames:
             if frame.skipped_plateau:
                 continue
-            if frame.image_bgr is not None:
-                self.gallery_view.apply_preview_frame(
-                    frame.request.card_id, frame.image_bgr
-                )
+            if frame.image_bgr is None:
+                continue
+            card_id = frame.request.card_id
+            if mode == VIEW_MODE_GALLERY:
+                self.gallery_view.apply_preview_frame(card_id, frame.image_bgr)
+            else:
+                self.bulk_gallery_view.apply_preview_frame(card_id, frame.image_bgr)
+                dialog = self._bulk_expanded_dialog
+                if dialog is not None and dialog.card_id == card_id:
+                    dialog.set_preview_frame(frame.image_bgr)
 
     def _bout_table_fingerprint(
         self, rows: tuple[dict[str, object], ...]

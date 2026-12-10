@@ -17,10 +17,15 @@ import numpy as np
 import pandas as pd
 
 from behavioral_review import (
+    BULK_GALLERY_DEFAULT_COLUMNS,
+    BULK_GALLERY_PLAYBACK_AUTOPLAY,
+    BULK_GALLERY_PLAYBACK_HOVER,
+    BULK_GALLERY_SORT_TIME,
     EXCLUSIVE_ETHOGRAM_LABELS,
     GALLERY_DEFAULT_MAX_CONCURRENT_PREVIEWS,
     GALLERY_DEFAULT_PREVIEW_PAD_SEC,
     GALLERY_SOURCE_AUTOMATED,
+    GALLERY_SOURCE_BULK,
     GALLERY_SOURCE_PUBLISHED,
     GALLERY_SOURCE_WORKING,
     MODE_EDITING,
@@ -33,6 +38,8 @@ from behavioral_review import (
     STATUS_VOIDED,
     BehavioralReviewError,
     BoutFilter,
+    BulkGalleryPresentation,
+    BulkTaskInventory,
     EditingError,
     EditingSession,
     GalleryCard,
@@ -46,14 +53,18 @@ from behavioral_review import (
     ReviewedRunSummary,
     SessionError,
     TimelineView,
+    build_bulk_gallery_presentation,
+    build_bulk_task_inventory,
     build_gallery_from_automated_bouts,
     build_gallery_from_published_review,
     build_gallery_from_working_draft,
     classify_analysis_source,
     deep_link_target_for_card,
+    eligible_bulk_playback_card_ids,
     filter_eligible_gallery_review_cards,
     gallery_source_kind_from_analysis,
     gallery_status_target_for_card,
+    normalize_bulk_gallery_sort,
     open_editing_session,
     reopen_reviewed_run,
     summarize_behavioral_review_project,
@@ -91,6 +102,9 @@ VIEW_SOURCE_REVIEWED = "reviewed_published"
 
 VIEW_MODE_TIMELINE = "timeline"
 VIEW_MODE_GALLERY = "gallery"
+VIEW_MODE_BULK = "bulk_review"
+
+_VIEW_MODES = frozenset({VIEW_MODE_TIMELINE, VIEW_MODE_GALLERY, VIEW_MODE_BULK})
 
 
 class BehavioralReviewUiError(ValueError):
@@ -407,6 +421,21 @@ class BehavioralReviewUiState:
     gallery_preview_pad_sec: float = GALLERY_DEFAULT_PREVIEW_PAD_SEC
     gallery_max_concurrent_previews: int = GALLERY_DEFAULT_MAX_CONCURRENT_PREVIEWS
     gallery_generation: int = 0
+    # Sprint 2 Bulk Review animated label gallery (presentation-only).
+    bulk_inventory: BulkTaskInventory | None = None
+    bulk_presentation: BulkGalleryPresentation | None = None
+    bulk_behavior_name: str | None = None
+    bulk_focal_filter: int | None = None
+    bulk_sort: str = BULK_GALLERY_SORT_TIME
+    bulk_columns: int = BULK_GALLERY_DEFAULT_COLUMNS
+    bulk_playback_mode: str = BULK_GALLERY_PLAYBACK_AUTOPLAY
+    bulk_playback_paused: bool = False
+    bulk_hovered_card_id: str | None = None
+    bulk_selected_card_id: str | None = None
+    bulk_expanded_card_id: str | None = None
+    bulk_empty_reason: str | None = None
+    bulk_video_available: bool = False
+    bulk_generation: int = 0
 
 
 class BehavioralReviewController:
@@ -1947,15 +1976,21 @@ class BehavioralReviewController:
 
     def set_view_mode(self, mode: str) -> str:
         value = str(mode or "").strip().lower()
-        if value not in {VIEW_MODE_TIMELINE, VIEW_MODE_GALLERY}:
+        if value not in _VIEW_MODES:
             raise BehavioralReviewUiError(
-                f"Unknown view mode {mode!r}; expected timeline or gallery."
+                f"Unknown view mode {mode!r}; expected timeline, gallery, "
+                "or bulk_review."
             )
+        previous = self.state.view_mode
         self.state.view_mode = value
         if value == VIEW_MODE_GALLERY and self.state.editing_session is not None:
             self.refresh_gallery_index()
-        if value == VIEW_MODE_TIMELINE:
-            # Keep index but pause previews when leaving gallery.
+        elif value == VIEW_MODE_BULK and self.state.editing_session is not None:
+            self.refresh_bulk_gallery()
+        if value == VIEW_MODE_TIMELINE or (
+            previous in {VIEW_MODE_GALLERY, VIEW_MODE_BULK} and previous != value
+        ):
+            # Keep index but pause previews when leaving a media workspace.
             self.pause_gallery_previews()
         return value
 
@@ -2214,11 +2249,29 @@ class BehavioralReviewController:
         scheduler = self.state.gallery_preview_scheduler
         if scheduler is None:
             return
+        if self.state.view_mode == VIEW_MODE_BULK:
+            eligible = eligible_bulk_playback_card_ids(
+                visible_card_ids=card_ids,
+                playback_mode=self.state.bulk_playback_mode,
+                paused=self.state.bulk_playback_paused,
+                hovered_card_id=self.state.bulk_hovered_card_id,
+                expanded_card_id=self.state.bulk_expanded_card_id,
+            )
+            scheduler.set_visible_card_ids(eligible)
+            return
         scheduler.set_visible_card_ids(tuple(card_ids))
 
     def tick_gallery_previews(self) -> list[Any]:
         scheduler = self.state.gallery_preview_scheduler
-        if scheduler is None or self.state.view_mode != VIEW_MODE_GALLERY:
+        if scheduler is None:
+            return []
+        if self.state.view_mode not in {VIEW_MODE_GALLERY, VIEW_MODE_BULK}:
+            return []
+        if (
+            self.state.view_mode == VIEW_MODE_BULK
+            and self.state.bulk_playback_paused
+            and self.state.bulk_expanded_card_id is None
+        ):
             return []
         return scheduler.tick()
 
@@ -2240,10 +2293,16 @@ class BehavioralReviewController:
     def invalidate_gallery_previews(self) -> None:
         scheduler = self.state.gallery_preview_scheduler
         if scheduler is not None:
-            token = (
-                f"{self.state.package_run_id}:{self.state.gallery_source_kind}:"
-                f"{self.state.gallery_generation}"
-            )
+            if self.state.view_mode == VIEW_MODE_BULK:
+                token = (
+                    f"{self.state.package_run_id}:{GALLERY_SOURCE_BULK}:"
+                    f"{self.state.bulk_behavior_name}:{self.state.bulk_generation}"
+                )
+            else:
+                token = (
+                    f"{self.state.package_run_id}:{self.state.gallery_source_kind}:"
+                    f"{self.state.gallery_generation}"
+                )
             scheduler.invalidate(new_source_token=token)
 
     def _build_working_gallery_index(
@@ -2338,17 +2397,23 @@ class BehavioralReviewController:
             self._close_gallery_scheduler()
             return
         video_path = session.inspection.video.video_path
-        token = (
-            f"{self.state.package_run_id}:{index.source.source_kind}:"
-            f"{index.source.review_run_id}:{self.state.gallery_generation}"
-        )
+        if index.source.source_kind == GALLERY_SOURCE_BULK:
+            token = (
+                f"{self.state.package_run_id}:{GALLERY_SOURCE_BULK}:"
+                f"{self.state.bulk_behavior_name}:{self.state.bulk_generation}"
+            )
+            token_prefix = f"{self.state.package_run_id}:{GALLERY_SOURCE_BULK}:"
+        else:
+            token = (
+                f"{self.state.package_run_id}:{index.source.source_kind}:"
+                f"{index.source.review_run_id}:{self.state.gallery_generation}"
+            )
+            token_prefix = f"{self.state.package_run_id}:{index.source.source_kind}:"
         scheduler = self.state.gallery_preview_scheduler
         needs_new = (
             scheduler is None
             or Path(scheduler.video_path) != Path(video_path)
-            or not str(scheduler.source_token).startswith(
-                f"{self.state.package_run_id}:{index.source.source_kind}:"
-            )
+            or not str(scheduler.source_token).startswith(token_prefix)
         )
         if needs_new:
             self._close_gallery_scheduler()
@@ -2363,8 +2428,178 @@ class BehavioralReviewController:
             scheduler.invalidate(new_source_token=token)
         assert scheduler is not None
         scheduler.register_cards(index.cards)
-        if self.state.view_mode != VIEW_MODE_GALLERY:
+        if self.state.view_mode not in {VIEW_MODE_GALLERY, VIEW_MODE_BULK}:
             scheduler.set_visible_card_ids(())
+
+    def ensure_bulk_inventory(self, *, force: bool = False) -> BulkTaskInventory | None:
+        """Build/cache immutable bulk inventory from the open S9 package."""
+
+        session = self.state.editing_session
+        if session is None:
+            self.state.bulk_inventory = None
+            return None
+        package_run_id = str(
+            self.state.package_run_id or session.inspection.source.package_run_id
+        )
+        current = self.state.bulk_inventory
+        if (
+            not force
+            and current is not None
+            and current.package_run_id == package_run_id
+        ):
+            return current
+        bouts = session.inspection.source.behavior_bouts
+        inventory = build_bulk_task_inventory(
+            bouts,
+            package_run_id=package_run_id,
+            package_dir=(
+                str(self.state.package_dir)
+                if self.state.package_dir is not None
+                else None
+            ),
+        )
+        self.state.bulk_inventory = inventory
+        if (
+            self.state.bulk_behavior_name is None
+            or self.state.bulk_behavior_name not in inventory.available_labels
+        ):
+            self.state.bulk_behavior_name = (
+                inventory.available_labels[0] if inventory.available_labels else None
+            )
+        return inventory
+
+    def refresh_bulk_gallery(self) -> BulkGalleryPresentation | None:
+        """Rebuild the read-only bulk label gallery presentation."""
+
+        session = self.state.editing_session
+        if session is None:
+            self._clear_bulk_gallery_state()
+            self._close_gallery_scheduler()
+            return None
+        inventory = self.ensure_bulk_inventory()
+        if inventory is None:
+            self._clear_bulk_gallery_state()
+            self._close_gallery_scheduler()
+            return None
+
+        video = session.inspection.video
+        self.state.bulk_video_available = video is not None
+        try:
+            presentation = build_bulk_gallery_presentation(
+                inventory,
+                session.inspection.sync,
+                behavior_name=self.state.bulk_behavior_name,
+                focal_id=self.state.bulk_focal_filter,
+                sort=self.state.bulk_sort,
+                pre_context_sec=float(self.state.gallery_preview_pad_sec),
+                post_context_sec=float(self.state.gallery_preview_pad_sec),
+            )
+        except (InspectionError, BehavioralReviewError) as exc:
+            raise BehavioralReviewUiError(str(exc)) from exc
+
+        self.state.bulk_presentation = presentation
+        self.state.bulk_behavior_name = presentation.behavior_name
+        if not self.state.bulk_video_available and presentation.empty_reason is None:
+            self.state.bulk_empty_reason = "missing_prepared_video"
+        else:
+            self.state.bulk_empty_reason = presentation.empty_reason
+        self.state.bulk_generation += 1
+        if (
+            self.state.bulk_selected_card_id is not None
+            and presentation.gallery_index is not None
+        ):
+            known = {c.card_id for c in presentation.gallery_index.cards}
+            if self.state.bulk_selected_card_id not in known:
+                self.state.bulk_selected_card_id = None
+        index = presentation.gallery_index
+        if (
+            index is not None
+            and index.n_cards > 0
+            and self.state.bulk_video_available
+        ):
+            self._ensure_gallery_scheduler(index)
+        else:
+            self._close_gallery_scheduler()
+        return presentation
+
+    def set_bulk_behavior(self, behavior_name: str | None) -> BulkGalleryPresentation | None:
+        self.state.bulk_behavior_name = (
+            str(behavior_name) if behavior_name else None
+        )
+        self.state.bulk_selected_card_id = None
+        self.state.bulk_expanded_card_id = None
+        self.state.bulk_hovered_card_id = None
+        self.invalidate_gallery_previews()
+        if self.state.view_mode == VIEW_MODE_BULK:
+            return self.refresh_bulk_gallery()
+        return self.state.bulk_presentation
+
+    def set_bulk_focal_filter(
+        self, focal_id: int | None
+    ) -> BulkGalleryPresentation | None:
+        self.state.bulk_focal_filter = int(focal_id) if focal_id is not None else None
+        self.state.bulk_hovered_card_id = None
+        if self.state.view_mode == VIEW_MODE_BULK:
+            return self.refresh_bulk_gallery()
+        return self.state.bulk_presentation
+
+    def set_bulk_sort(self, sort: str) -> BulkGalleryPresentation | None:
+        try:
+            self.state.bulk_sort = normalize_bulk_gallery_sort(sort)
+        except InspectionError as exc:
+            raise BehavioralReviewUiError(str(exc)) from exc
+        if self.state.view_mode == VIEW_MODE_BULK:
+            return self.refresh_bulk_gallery()
+        return self.state.bulk_presentation
+
+    def set_bulk_columns(self, columns: int) -> int:
+        value = max(1, min(8, int(columns)))
+        self.state.bulk_columns = value
+        return value
+
+    def set_bulk_playback_mode(self, mode: str) -> str:
+        value = str(mode).strip().lower()
+        if value not in {
+            BULK_GALLERY_PLAYBACK_AUTOPLAY,
+            BULK_GALLERY_PLAYBACK_HOVER,
+        }:
+            raise BehavioralReviewUiError(f"Unknown bulk playback mode: {mode!r}")
+        self.state.bulk_playback_mode = value
+        if value != BULK_GALLERY_PLAYBACK_HOVER:
+            # Autoplay resumes from current visibility on next visible emit.
+            pass
+        return value
+
+    def set_bulk_playback_paused(self, paused: bool) -> bool:
+        self.state.bulk_playback_paused = bool(paused)
+        if self.state.bulk_playback_paused:
+            self.pause_gallery_previews()
+        return self.state.bulk_playback_paused
+
+    def set_bulk_hovered_card(self, card_id: str | None) -> None:
+        self.state.bulk_hovered_card_id = str(card_id) if card_id else None
+
+    def set_bulk_selected_card(self, card_id: str | None) -> None:
+        self.state.bulk_selected_card_id = str(card_id) if card_id else None
+
+    def set_bulk_expanded_card(self, card_id: str | None) -> None:
+        self.state.bulk_expanded_card_id = str(card_id) if card_id else None
+
+    def bulk_scheduler_stats(self) -> dict[str, Any]:
+        scheduler = self.state.gallery_preview_scheduler
+        if scheduler is None:
+            return {}
+        return dict(scheduler.stats())
+
+    def _clear_bulk_gallery_state(self) -> None:
+        self.state.bulk_inventory = None
+        self.state.bulk_presentation = None
+        self.state.bulk_behavior_name = None
+        self.state.bulk_selected_card_id = None
+        self.state.bulk_expanded_card_id = None
+        self.state.bulk_hovered_card_id = None
+        self.state.bulk_empty_reason = None
+        self.state.bulk_video_available = False
 
     def _close_gallery_scheduler(self) -> None:
         scheduler = self.state.gallery_preview_scheduler
@@ -2451,6 +2686,13 @@ class BehavioralReviewController:
         self.state.gallery_selected_card_ids = ()
         self.state.gallery_highlight_start = None
         self.state.gallery_highlight_end = None
+        self._clear_bulk_gallery_state()
+        self.state.bulk_focal_filter = None
+        self.state.bulk_sort = BULK_GALLERY_SORT_TIME
+        self.state.bulk_columns = BULK_GALLERY_DEFAULT_COLUMNS
+        self.state.bulk_playback_mode = BULK_GALLERY_PLAYBACK_AUTOPLAY
+        self.state.bulk_playback_paused = False
+        self.state.bulk_generation = 0
         self.state.view_mode = VIEW_MODE_TIMELINE
         self._pending_edit = None
 

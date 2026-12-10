@@ -394,44 +394,34 @@ def _task_from_row(row: Mapping[str, Any] | pd.Series, *, package_run_id: str) -
 
 def _sort_tasks(tasks: Sequence[BulkTask], *, sort: str) -> list[BulkTask]:
     key = str(sort or DEFAULT_BULK_SORT).strip().lower()
-    if key == "duration":
+    # Stable identity tie-break: start/end dense samples + package bout id.
+    identity_tail = lambda t: (  # noqa: E731
+        t.start_sample_idx,
+        t.end_sample_idx,
+        t.package_bout_id,
+        t.task_id.encode(),
+    )
+    if key in {"duration", "duration_asc"}:
         return sorted(
             tasks,
-            key=lambda t: (
-                t.bout_duration_frames,
-                t.start_sample_idx,
-                t.end_sample_idx,
-                t.package_bout_id,
-            ),
+            key=lambda t: (t.bout_duration_frames, *identity_tail(t)),
+        )
+    if key == "duration_desc":
+        return sorted(
+            tasks,
+            key=lambda t: (-t.bout_duration_frames, *identity_tail(t)),
         )
     if key == "label":
         return sorted(
             tasks,
-            key=lambda t: (
-                t.behavior_name,
-                t.start_sample_idx,
-                t.end_sample_idx,
-                t.package_bout_id,
-            ),
+            key=lambda t: (t.behavior_name, *identity_tail(t)),
         )
     if key == "focal":
         return sorted(
             tasks,
-            key=lambda t: (
-                t.focal_id,
-                t.start_sample_idx,
-                t.end_sample_idx,
-                t.package_bout_id,
-            ),
+            key=lambda t: (t.focal_id, *identity_tail(t)),
         )
-    return sorted(
-        tasks,
-        key=lambda t: (
-            t.start_sample_idx,
-            t.end_sample_idx,
-            t.package_bout_id,
-        ),
-    )
+    return sorted(tasks, key=identity_tail)
 
 
 def _has_field(row: Mapping[str, Any] | pd.Series, name: str) -> bool:

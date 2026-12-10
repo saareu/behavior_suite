@@ -1,13 +1,15 @@
 # Subsystem 10 — Bulk Behavioral Review MVP
 
-**Status:** Increment 1A **architecturally accepted**. Increment 1B **architecturally accepted**. Increment 1C **architecturally accepted**. Increment 1D **architecturally accepted**. Increment 1E **architecturally accepted** (scoped batch regeneration + paired equivalence + headless Core acceptance). Increments **1A–1E complete**. **Sprint 1 — Bulk Review Core — complete** (headless Core acceptance only). Do **not** mark the entire Bulk Review MVP or S10 complete. Do **not** begin Sprint 2 GUI work from this closure alone.
+**Status:** Increment 1A **architecturally accepted**. Increment 1B **architecturally accepted**. Increment 1C **architecturally accepted**. Increment 1D **architecturally accepted**. Increment 1E **architecturally accepted**. Increments **1A–1E complete**. **Sprint 1 — Bulk Review Core — complete** (headless Core acceptance only). **Sprint 2 — Animated Label Gallery — architecturally accepted and complete** (read-only presentation-only GUI). Do **not** mark the entire Bulk Review MVP or S10 complete. **Sprint 3 — Interactive Bulk Review — next planned sprint; not started.**
 
-**Architectural acceptance (Increment 1E):** accepted against start baseline `b12517f4aa00c33fe7bf1b092fd8e3286d51269b`. Scoped batch regeneration, sequential-reference equivalence, historical journal compatibility, measured performance evidence, and headless Core acceptance are closed. Commit/push authorized for Increment 1E / Sprint 1 Core closure only.
+**Architectural acceptance (Increment 1E):** accepted against start baseline `b12517f4aa00c33fe7bf1b092fd8e3286d51269b`.
 
-**Date:** 2026-12-09  
+**Sprint 2 start baseline:** `2fbac5fd9dac328dec35c1c25c515589c0d9b585` (Sprint 1 Core on remote main). Sprint 2 is **architecturally accepted and complete** after integration (shared scheduler stall correction + elapsed-time playback included).
+
+**Date:** 2026-12-10  
 **Baseline (1E start):** `b12517f4aa00c33fe7bf1b092fd8e3286d51269b` (integrated 1D on remote main)  
 **Scope (1E):** Profile sequential reference; scoped batch regeneration for consecutive bulk removal/restoration exclusive writes; paired sequential↔optimized equivalence; measured performance evidence; headless Core acceptance scenario; retain all 1A–1D safety/authority contracts.  
-**Non-scope (1E / Sprint 1 closure):** Animated Label Gallery (Sprint 2 — **next planned sprint, not started**); Interactive Bulk Review UI (Sprint 3); Focal Identity/Crop (Sprint 4); laboratory MVP acceptance (Sprint 5); global replay redesign; new journal/artifact formats; new locking; Force Override; ownership re-bind; multi-session review; Product Quality Sprint 4; S8/S9 mutation; GUI/controller wiring.
+**Non-scope (1E / Sprint 1 closure):** Animated Label Gallery (Sprint 2); Interactive Bulk Review UI (Sprint 3); Focal Identity/Crop (Sprint 4); laboratory MVP acceptance (Sprint 5); global replay redesign; new journal/artifact formats; new locking; Force Override; ownership re-bind; multi-session review; Product Quality Sprint 4; S8/S9 mutation.
 
 Binding decisions: Phase 2 Architecture Report + Final Architecture Addendum (accepted), including scientific residual `undefined` + `undefined_reason="manually_removed"`. Increments 1A–1D remain the scientific sequential reference; 1E adds an internal regeneration strategy without weakening accepted safety guarantees.
 
@@ -105,9 +107,9 @@ Bulk workspace:
 | **1D** | Scientific reopen/reapprove; compensating restoration; journal ownership; conflict policy; undo/redo/restart reconciliation | **Architecturally accepted** |
 | **1E** | Scoped batch regeneration + paired sequential equivalence; headless Core acceptance evidence | **Architecturally accepted** |
 
-**Sprint 1 — Bulk Review Core — complete** (Increments 1A–1E). This is headless Core acceptance, not GUI or laboratory acceptance. **Sprint 2 — Animated Label Gallery** is the next planned sprint and is **not started**.
+**Sprint 1 — Bulk Review Core — complete** (Increments 1A–1E). This is headless Core acceptance, not GUI or laboratory acceptance. **Sprint 2 — Animated Label Gallery — architecturally accepted and complete** (read-only presentation only).
 
-GUI gallery/crop/playback belong to later product sprints after Sprint 1 science core.
+**Sprint 3 — Interactive Bulk Review** is the next planned sprint and is **not started**. Sprint 4 focal overlays remain out of scope.
 
 ---
 
@@ -122,11 +124,14 @@ Package: `src/behavioral_review/` (Qt-free).
 | `apply.py` | Ordinary undefined stamp unchanged; bulk removal may request `manually_removed` + `expected_label` precondition; 1E `regeneration_strategy` (`sequential` reference / default `batch_bulk_framewise`) |
 | `ethogram.py` | Display evidence: `manually_removed` ≠ unobserved automation |
 | `qc.py` | Additive reason-aware undefined summaries; total-label coverage preserved |
-| `bulk_tasks.py` | Immutable automated exclusive task inventory (1A) |
+| `bulk_tasks.py` | Immutable automated exclusive task inventory (1A); duration_asc/desc presentation sorts |
+| `bulk_gallery.py` | Sprint 2 read-only BulkTask→GalleryCard adapter + presentation/query helpers |
 | `bulk_decisions.py` | Sparse pending decision store + sidecar persistence + approval-boundary helpers + journal epoch extraction (1B/1C) |
 | `bulk_apply.py` | First-time whole-label Approve Label API (1C); measured regeneration counts (1E) |
 | `bulk_reopen.py` | Reopen / reapprove / validity / ownership / reconciliation (1D); measured regeneration counts (1E) |
 | `editing.py` | Session projection rebuild honors regeneration strategy (1E internal; not a user-facing mode) |
+| `ui.pages.behavioral_review_page` / controller | Third workspace **Bulk Review** (Sprint 2 presentation-only) |
+| `ui.widgets.bulk_label_gallery_view` | Animated label gallery cards, density, expand dialog |
 
 ### Primary entry points
 
@@ -736,8 +741,174 @@ pending/science corruption.
 - Pending marks are excluded from publication unless applied.
 - Expensive approval operations must not be confused with lightweight marking.
 
-Do **not** implement the Bulk Review controller/GUI, gallery virtualization,
-playback, focal highlighting, or cropping in Increment 1E.
+Do **not** implement interactive marking/approval, gallery virtualization
+replacement frameworks, focal highlighting, or cropping in Sprint 2.
+
+---
+
+## 12B. Sprint 2 — Animated Label Gallery (architecturally accepted and complete)
+
+### Scope
+
+Read-only, label-oriented animated bout gallery inside the existing S10
+`BehavioralReviewPage` as a third workspace:
+
+`Detailed Timeline | Detailed Gallery | Bulk Review`
+
+Sprint 2 reuses Sprint 1 `BulkTaskInventory` and existing gallery media
+infrastructure (`GalleryPreviewScheduler`, `PreparedFrameAccessor`, `SyncMap`,
+`build_preview_plan`). It does **not** mutate science, journal cursor/events,
+pending decisions, applied approval authority, or source artifacts.
+
+### Inventory and identity
+
+- Source: immutable `build_bulk_task_inventory` over packaged S9 exclusive bouts.
+- Behavior selector is dynamic from `available_labels` (includes engaged / MD when present; excludes undefined and Contact/SBS).
+- Card identity: `bulk:{BulkTaskId.encode()}` — never visible row index, filtered index, reviewed bout id, or creation order.
+- Focal filter and sorting are presentation-only; complete label inventory remains accessible (`label_task_count` vs `displayed_task_count`).
+- No artificial displayed-bout cap / silent truncation.
+
+### Controls and defaults
+
+| Control | Default |
+| --- | --- |
+| Behavior | First available reviewable label |
+| Focal | Both mice |
+| Sort | Chronological (`time`); also `duration_asc` / `duration_desc` |
+| Density | ~3 columns (1–8; narrow windows may wrap) |
+| Playback | Autoplay visible cards; hover-to-play and pause/resume supported |
+| Expand | Read-only enlarged clip inspection; returns to gallery context |
+
+### Timing / preview mapping
+
+- Dense inclusive `[start_sample_idx, end_sample_idx]` → prepared endpoints via `SyncMap.bout_seek`.
+- Preview pad default **0.5 s before and after** via existing `build_preview_plan` / `compute_clip_bounds` (prepared-video fps pad frames; start/end clamped to `[0, n_frames-1]`). Padding is **not** scientific bout duration.
+- Full prepared arena view (no crop / no focal pose overlays in Sprint 2).
+- Playback does not rewrite task geometry.
+- **Elapsed-time playback policy (Sprint 2 correction):** a monotonic playback clock (pause/visibility-frozen) selects the desired clip position; `GalleryPreviewPlan.source_fps` (prepared-video FPS, **not** dense 120 Hz sample rate) maps that position to a prepared-frame index inside the padded clip bounds; the page timer **120 ms (~8.3 Hz)** only samples the clock and attempts a display update; the shared scheduler issues at most the **latest relevant** decode request (missed source frames are skipped, not queued). Looping wraps within approved padded prepared bounds. Pause freezes elapsed time; resume excludes paused wall-clock. Lower display refresh skips frames rather than slowing motion.
+- Expanded inspection uses the **same** shared scheduler / elapsed-time policy (no higher-detail player).
+- Expanded inspection shows a **minimal textual** bout-versus-preview indicator (scientific bout duration vs padded preview clip duration). No complex overlay / timeline framework and no live playhead scrubber in Sprint 2.
+
+### Playback stall correction (shared scheduler)
+
+Final verification previously found a production defect in shared `GalleryPreviewScheduler`:
+
+- `drain_completed` re-enqueued the same visible card immediately after every completion, keeping `in_flight` set whenever worker capacity was available.
+- `tick()` refused to advance while `in_flight` was true.
+- Result: eligible cards ≤ `max_concurrent` (hover / single-card / expanded-only) stalled on the first prepared index.
+
+**Correction (accepted):** completion clears `in_flight` and does **not** re-enqueue; advancement is owned by visibility seeding + `tick()` via the elapsed-time clock. Successfully completed / cached frames no longer permanently block progression. Decode failures use a short backoff so retries are not an unbounded immediate loop. Detailed Gallery continues to use the same shared scheduler.
+
+Regression: `tests/behavioral_review/test_bulk_review_sprint2_playback_timing.py::test_REGRESSION_single_visible_card_must_advance_prepared_frames` (retained; assertions not weakened) plus deterministic elapsed-time suites in the same module.
+
+### Media bounds (reused; observed under churn)
+
+| Bound | Value | Verification |
+| --- | --- | --- |
+| Max concurrent decode jobs | 4 | Held under scroll/label churn probes |
+| Max queued preview requests | 16 | Held; oldest dropped when exceeded |
+| Scheduler frame LRU | 32 | `cache_size` default; `cached_frames` ≤ 32 |
+| Playhead frame LRU (separate) | 8 | Unchanged |
+| Stale rejection | generation + source_token | Late results rejected after invalidate / workspace switch |
+| Shutdown | `wait=False` worker shutdown; late frames rejected after surface close | Existing contract |
+
+Offscreen cards are not continuously decoded. Label/source/workspace changes invalidate obsolete work via generation + `source_token` (`package_run_id:bulk_review:{behavior}:{bulk_generation}`).
+
+Retained media: each card widget may keep its last lightweight preview pixmap after leaving view (thumbnail policy). Scheduler does not retain unbounded decoded clip sequences; LRU ≤ 32. Do not add a persistent media cache.
+
+### Pause / hover / expansion semantics (verified)
+
+- Autoplay: eligible = visible cards (plus expanded id if open).
+- Hover: eligible = hovered visible card (plus expanded).
+- **Global pause clears eligibility for all cards, including expanded** (`eligible_bulk_playback_card_ids` returns `()` when paused; page stops the timer). Expanded preview does **not** continue animating while paused (consistent with the pause control; not an independent expanded player). Scheduler freezes per-card elapsed time while invisible so resume excludes paused wall-clock.
+- Closing expansion returns to the prior gallery visibility policy.
+- Single eligible card (hover / expanded-only / sparse viewport) must advance multi-frame clips under the corrected scheduler.
+
+### Scalability (measured in Sprint 2 tests)
+
+Inventory + card-model construction and **offscreen Qt widget/layout** exercised at selected-label counts ~20 / 100 / 500 / 1,000 with **no truncation**. Soft informational timings only (no hard machine-dependent gates). Existing non-virtualized widget construction is retained; broad virtualization requires separate architectural review if laboratory inventories prove impractical.
+
+`scroll_ms` in the smoke harness is the **aggregate wall duration** of scrollbar `setValue` + one `processEvents()` drain (widget/layout updates and queued event-loop work). It does **not** isolate pure GUI-thread blocking, media scheduling, or sustained interaction lag. Supplemental probes: `event_loop_turnaround_ms` and repeated `scroll_churn_ms`. Large-gallery construction / density changes are occasional bounded costs; repeated scrolling should be judged from churn probes, not from a single `scroll_ms` sample. No speculative virtualization in Sprint 2.
+
+### Read-only scientific guarantees
+
+Sprint 2 does **not** implement false-positive marking, Approve/Reopen/Reapprove Label, decision-store mutation, or new journal events. Viewing Bulk Review does not require creating a working draft. Cases verified: (A) no draft; (B) existing draft with committed corrections; (C) draft with pending bulk decision sidecar — gallery navigation/filter/sort/density/playback/expand must not mutate S8/S9 sources, journal events, cursor, pending decisions, or approval authority. Future Sprint 3 obligation remains: call `reconcile_bulk_decisions_after_cursor_move` before presenting editable Bulk Review state.
+
+### GUI smoke evidence
+
+Programmatic offscreen smoke: `scripts/_bulk_review_sprint2_gui_smoke.py` →
+`docs/roadmap/_bulk_review_sprint2_gui_smoke_evidence.json`.
+
+- Evidence class: **programmatic GUI smoke** (not laboratory acceptance).
+- Synthetic eligibility patch disclosed for disposable mini fixtures.
+- `visible_playback_visually_verified=false` in offscreen runs — **do not claim visible desktop observation**.
+- Corrected smoke must report positive programmatic distinct-frame evidence for valid multi-frame clips (`animation_evidence=programmatic_distinct_prepared_indices`).
+- Native Qt process exit codes from GUI suites are recorded separately; prior `0xC0000409` shutdown faults must not be reinterpreted as clean exits.
+- Final laboratory acceptance / visible desktop verification remains **Sprint 5** (deferred).
+
+### Known limitations
+
+- Elapsed-time mapping uses prepared-video `source_fps` from `GalleryPreviewPlan`, not dense-sample timestamps; dense↔prepared SyncMap geometry remains authoritative for science, not for preview refresh cadence.
+- 120 ms display refresh may skip source frames at higher prepared FPS; this is intentional.
+- No live playback-position scrubber / playhead on the padded clip (textual bout-vs-preview duration only).
+- Non-virtualized card construction for very large labels may stress Qt layout / memory (one retained thumbnail frame per card that received a preview).
+- Scheduler `close(wait=False)` may briefly finish in-flight decode after teardown (existing Gallery A1 contract).
+- Native Qt shutdown / `0xC0000409` STATUS_STACK_BUFFER_OVERRUN-class exits observed historically on Windows GUI suites remain under observation; broad shutdown redesign is out of Sprint 2 scope unless a new scheduler-related blocker appears.
+- No focal overlays / cropped previews (**Sprint 4** deferred).
+- No interactive scientific controls (**Sprint 3** deferred).
+- Laboratory / NAS acceptance (**Sprint 5** deferred).
+
+### Sprint 2 acceptance status
+
+**Architecturally accepted and complete** after integration against baseline
+`2fbac5fd…` (shared scheduler stall correction + elapsed-time prepared-FPS
+playback included). Do **not** mark the entire Bulk Review MVP complete.
+**Sprint 3 — Interactive Bulk Review** is the next planned sprint and is
+**not started** from this note.
+
+### Sprint 2 verification evidence (retained)
+
+Reuse the final correction / acceptance verification evidence (do **not**
+claim the latest 136 Core regressions are a rerun of all 170 Sprint 1
+acceptance tests):
+
+- Original failing single-card playback regression
+  (`test_REGRESSION_single_visible_card_must_advance_prepared_frames`)
+  **passed** without weakened assertions.
+- **20** playback timing tests passed.
+- **50** Gallery A1/A2 + Sprint 2 gallery tests passed.
+- **10** Sprint 2 workspace UI tests passed, process exit **0**.
+- **5** lifecycle / read-only tests passed.
+- **136** Sprint 1 Core (1A–1E) regression tests passed, process exit **0**
+  (Core regression subset; not a claim of replaying the full 170 Sprint 1
+  acceptance combined run).
+- Programmatic GUI smoke exited **0**
+  (`scripts/_bulk_review_sprint2_gui_smoke.py` →
+  `docs/roadmap/_bulk_review_sprint2_gui_smoke_evidence.json`).
+- Programmatic distinct-frame evidence: **7** distinct prepared indices and
+  approximately **22** transitions over ~**2.8** seconds; positive
+  single-card, hover, and expanded playback evidence
+  (`animation_evidence=programmatic_distinct_prepared_indices`).
+- Clean Ruff results on touched files.
+- Clean targeted scheduler / gallery Mypy results.
+- Existing Qt widget typing limitations disclosed (PySide6 stub /
+  `no-untyped-def` noise on widget modules).
+- Historical native Qt process exit `0xC0000409`
+  (STATUS_STACK_BUFFER_OVERRUN-class) is recorded separately and must **not**
+  be reinterpreted as a clean exit. Earlier assertion-passing but
+  process-failing GUI runs are **not** described as clean exits.
+
+### GUI evidence limitations (binding)
+
+- Evidence class remains **programmatic offscreen GUI smoke**.
+- Test-only synthetic eligibility patches remain disclosed and are not
+  laboratory acceptance.
+- `visible_playback_visually_verified = false` — **no** actual visible
+  desktop observation occurred.
+- No eligible laboratory acceptance.
+- No NAS performance validation.
+- Visible desktop inspection remains a future integration / usability check;
+  final laboratory acceptance remains **Sprint 5**.
 
 ---
 
@@ -769,10 +940,12 @@ NAS performance at this closure.
 
 - No eligible end-to-end laboratory validation for bulk review.
 - No measured NAS / shared-filesystem performance.
-- No Bulk GUI, crop, playback, focal overlays, or controller wiring.
+- Sprint 2 provides read-only Bulk GUI + shared-scheduler playback only;
+  interactive decision wiring, crop, and focal overlays remain deferred
+  (Sprints 3–4). Visible desktop / laboratory acceptance remains Sprint 5.
 - Synthetic fixture sizes remain much smaller than full laboratory sessions.
 - Callers must discard/reopen `BulkDecisionStore` after WriterLock release/reacquire; stale instances remain bound to the prior authorizing `holder_id`.
-- Future Bulk Review controller must invoke
+- Future Bulk Review controller (Sprint 3) must invoke
   `reconcile_bulk_decisions_after_cursor_move` after relevant cursor moves
   before presenting editable Bulk Review state.
 
@@ -795,9 +968,12 @@ Completed Bulk Review Core provides:
 - Scoped equivalent batch regeneration
 - Existing publication compatibility
 
-**Not complete:** entire Bulk Review MVP; Animated Label Gallery (Sprint 2);
-Interactive Bulk Review UI (Sprint 3); Focal Identity/Crop (Sprint 4);
+**Not complete:** entire Bulk Review MVP; Interactive Bulk Review UI
+(Sprint 3 — next planned, not started); Focal Identity/Crop (Sprint 4);
 laboratory MVP acceptance (Sprint 5); Product Quality Sprint 4.
+
+**Sprint 2 complete separately:** animated read-only label gallery with
+accepted shared-scheduler elapsed-time playback (see §12B).
 
 ---
 

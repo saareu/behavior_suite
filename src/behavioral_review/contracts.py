@@ -50,10 +50,17 @@ GALLERY_CARD_SCHEMA_VERSION = "behavioral_review_gallery_card_v1"
 GALLERY_SOURCE_AUTOMATED = "automated"
 GALLERY_SOURCE_PUBLISHED = "published"
 GALLERY_SOURCE_WORKING = "working_draft"
+GALLERY_SOURCE_BULK = "bulk_review"
 # Practical A1 preview concurrency (validated by focused tests; not unbounded).
 GALLERY_DEFAULT_MAX_CONCURRENT_PREVIEWS = 4
 GALLERY_DEFAULT_MAX_QUEUED_PREVIEW_REQUESTS = 16
 GALLERY_DEFAULT_PREVIEW_PAD_SEC = 0.5
+BULK_GALLERY_DEFAULT_COLUMNS = 3
+BULK_GALLERY_PLAYBACK_AUTOPLAY = "autoplay"
+BULK_GALLERY_PLAYBACK_HOVER = "hover"
+BULK_GALLERY_SORT_TIME = "time"
+BULK_GALLERY_SORT_DURATION_ASC = "duration_asc"
+BULK_GALLERY_SORT_DURATION_DESC = "duration_desc"
 CORRECTION_EVENTS_SCHEMA_VERSION = "behavioral_review_correction_events_v1"
 JOURNAL_CURSOR_SCHEMA_VERSION = "behavioral_review_journal_cursor_v1"
 WORKING_MANIFEST_SCHEMA_VERSION = "behavioral_review_working_manifest_v1"

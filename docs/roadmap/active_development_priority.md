@@ -1,9 +1,8 @@
 # Active Development Priority
 
-**Date:** 2026-12-09  
-**Integration baseline:** Increment 1E / Sprint 1 Core closure commit on
-`origin/main` (start baseline was
-`b12517f4aa00c33fe7bf1b092fd8e3286d51269b`).  
+**Date:** 2026-12-10  
+**Integration baseline:** Sprint 2 Animated Label Gallery closure on `origin/main`
+(integrated from Sprint 1 Core `2fbac5fd9dac328dec35c1c25c515589c0d9b585`).  
   (PQ Sprints 4–5 remain deferred)
 
 ---
@@ -21,8 +20,9 @@
 | S10 Bulk Review Increment 1D | Architecturally accepted (reopen/reapprove; Defect A/B + preservation/ownership closed) |
 | S10 Bulk Review Increment 1E | **Architecturally accepted** (scoped batch regeneration + paired equivalence + headless Core acceptance) |
 | Sprint 1 — Bulk Review Core | **Complete** (Increments 1A–1E; headless Core acceptance only) |
-| Next planned sprint | **Sprint 2 — Animated Label Gallery** (**not started**) |
-| Entire Bulk Review MVP / S10 gallery lab acceptance | Incomplete (Sprints 2–5 remain) |
+| Sprint 2 — Animated Label Gallery | **Architecturally accepted and complete** (read-only workspace; shared scheduler stall correction + elapsed-time playback) |
+| Sprint 3 — Interactive Bulk Review | **Next planned sprint; not started** |
+| Entire Bulk Review MVP / S10 gallery lab acceptance | Incomplete (Sprints 3–5 remain) |
 
 ---
 
@@ -39,9 +39,13 @@ Addendum). Binding MVP spec:
 - [`../subsystem_10/bulk_review_mvp.md`](../subsystem_10/bulk_review_mvp.md)
 - Reviewed residual extension in [`../subsystem_10/implementation_contract.md`](../subsystem_10/implementation_contract.md)
 
-Sprint 1 — Bulk Review Core — is complete. Next planned work is Sprint 2 —
-Animated Label Gallery (not started from this note). Do not mark the entire
-Bulk Review MVP complete.
+Sprint 1 — Bulk Review Core — is complete. Sprint 2 — Animated Label Gallery —
+is **architecturally accepted and complete** after integration against baseline
+`2fbac5fd…` (read-only Bulk Review workspace; shared `GalleryPreviewScheduler`
+stall correction; elapsed-time playback via prepared-video FPS). Do **not**
+mark the entire Bulk Review MVP complete. Do **not** begin Sprint 3 Interactive
+Bulk Review from this note alone — Sprint 3 is the next planned sprint and is
+not started.
 
 Existing S10 / overlay roadmap material remains authoritative for accepted
 prior work:
@@ -54,10 +58,9 @@ prior work:
 
 ## Explicit non-goals of this checkpoint
 
-- Do not begin Sprint 2 Animated Label Gallery / S10 Bulk GUI from this note.
+- Do not begin Sprint 3 Interactive Bulk Review UI from this note.
 - Do not begin Product Quality Sprint 4 or Sprint 5 from this note.
 - Do not create a release tag from this note.
-- Do not mark the entire Bulk Review MVP or S10 complete from Sprint 1 Core
-  closure alone.
+- Do not mark the entire Bulk Review MVP or S10 complete from Sprint 2 alone.
 - Do not modify scientific artifacts or CSV exports as part of this priority
   update.

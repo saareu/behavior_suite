@@ -1,0 +1,286 @@
+{
+  "evidence_class": "programmatic_gui_smoke",
+  "laboratory_acceptance": false,
+  "eligibility": {
+    "fixture": "build_mini_review_package disposable",
+    "genuine_eligibility": false,
+    "synthetic_eligibility_patch": true,
+    "disclosure": "_controller_with_package forces currently_eligible=True for mini fixtures; scientific artifacts are not rewritten.",
+    "session_root": "C:\\Users\\SHAVIV~1\\AppData\\Local\\Temp\\bulk_s2_smoke_bir6eayu\\session"
+  },
+  "steps": [
+    "open_s10_page",
+    "select_usable_source",
+    "enter_bulk_review",
+    "select_label:approach",
+    "autoplay_visible_previews",
+    "scroll_additional_tasks",
+    "focal_filter:0",
+    "sort_duration_desc",
+    "density_columns_2",
+    "pause_playback",
+    "resume_playback",
+    "hover_playback_mode",
+    "expand:bulk:results_package__review_synth|source_s8_bou",
+    "close_expanded",
+    "change_label:retract",
+    "switch_detailed_gallery",
+    "switch_detailed_timeline",
+    "return_bulk_review",
+    "close_page"
+  ],
+  "resource_bounds": {
+    "max_concurrent_decode_jobs": 4,
+    "max_queued_work": 16,
+    "scheduler_frame_cache_default": 32,
+    "gallery_tick_ms": 120,
+    "preview_pad_sec": 0.5,
+    "preview_frame_rate_policy": "Elapsed-time playback: monotonic clock maps clip position via prepared-video source_fps; 120 ms timer only samples/displays. Lower display refresh skips source frames rather than slowing. Expanded inspection uses the same shared scheduler policy."
+  },
+  "playback_measurements": {
+    "timer_interval_ms": 120,
+    "nominal_timer_hz": 8.333,
+    "distinct_prepared_indices_observed": [
+      0,
+      2,
+      3,
+      5,
+      6,
+      0,
+      1,
+      3,
+      4,
+      5,
+      6,
+      1,
+      2,
+      3,
+      4,
+      5,
+      0,
+      1,
+      2,
+      3,
+      4,
+      6
+    ],
+    "n_distinct_indices": 7,
+    "n_index_transitions": 22,
+    "wall_times_sec_at_distinct_index": [
+      0.0,
+      0.3751,
+      0.4983,
+      0.6328,
+      0.7599,
+      0.8812,
+      1.0085,
+      1.1308,
+      1.253,
+      1.3776,
+      1.498,
+      1.6187,
+      1.74,
+      1.8614,
+      1.9842,
+      2.1051,
+      2.2257,
+      2.3462,
+      2.4672,
+      2.5884,
+      2.709,
+      2.8297
+    ],
+    "cards_with_multi_frame_motion": 1,
+    "per_card_distinct_counts": {
+      "bulk:results_package__review_synth|source_s8_bout_id|bout_dir_a|exclusive|0|1|approach|0|3": 7
+    },
+    "advance_policy": "elapsed_time_prepared_fps",
+    "expanded_uses_same_sampling_rate": true,
+    "animation_evidence": "programmatic_distinct_prepared_indices"
+  },
+  "qt_scalability_offscreen": [
+    {
+      "n_selected_label_cards": 20,
+      "card_model_ms": 2.42,
+      "qt_widget_ms": 122.97,
+      "density_change_ms": 102.48,
+      "scroll_ms": 59.77,
+      "scroll_ms_meaning": "aggregate_setValue_plus_one_processEvents_wall_ms",
+      "event_loop_turnaround_ms": 7.22,
+      "scroll_churn_ms": [
+        14.8,
+        10.21,
+        8.25,
+        6.96,
+        5.99,
+        19.59
+      ],
+      "scroll_churn_max_ms": 19.59,
+      "cards_created": 20
+    },
+    {
+      "n_selected_label_cards": 100,
+      "card_model_ms": 5.83,
+      "qt_widget_ms": 423.09,
+      "density_change_ms": 404.92,
+      "scroll_ms": 146.97,
+      "scroll_ms_meaning": "aggregate_setValue_plus_one_processEvents_wall_ms",
+      "event_loop_turnaround_ms": 21.06,
+      "scroll_churn_ms": [
+        23.65,
+        24.68,
+        17.89,
+        16.42,
+        16.64,
+        19.99
+      ],
+      "scroll_churn_max_ms": 24.68,
+      "cards_created": 100
+    },
+    {
+      "n_selected_label_cards": 500,
+      "card_model_ms": 25.69,
+      "qt_widget_ms": 2058.74,
+      "density_change_ms": 2004.41,
+      "scroll_ms": 594.09,
+      "scroll_ms_meaning": "aggregate_setValue_plus_one_processEvents_wall_ms",
+      "event_loop_turnaround_ms": 92.65,
+      "scroll_churn_ms": [
+        29.73,
+        27.8,
+        26.37,
+        27.97,
+        28.13,
+        41.25
+      ],
+      "scroll_churn_max_ms": 41.25,
+      "cards_created": 500
+    },
+    {
+      "n_selected_label_cards": 1000,
+      "card_model_ms": 46.13,
+      "qt_widget_ms": 3409.8,
+      "density_change_ms": 3454.7,
+      "scroll_ms": 1196.67,
+      "scroll_ms_meaning": "aggregate_setValue_plus_one_processEvents_wall_ms",
+      "event_loop_turnaround_ms": 208.38,
+      "scroll_churn_ms": [
+        63.26,
+        50.96,
+        43.14,
+        45.28,
+        39.15,
+        59.45
+      ],
+      "scroll_churn_max_ms": 63.26,
+      "cards_created": 1000
+    }
+  ],
+  "scroll_ms_definition": {
+    "measures": "Aggregate wall duration of scrollbar setValue + one QApplication.processEvents() drain",
+    "includes": [
+      "widget/layout update work triggered by the scroll",
+      "queued event-loop processing during that drain"
+    ],
+    "does_not_isolate": [
+      "pure GUI-thread blocking exclusive of other work",
+      "media/decode scheduling cost",
+      "sustained interaction lag across many scrolls"
+    ],
+    "supplemental_probes": [
+      "event_loop_turnaround_ms",
+      "scroll_churn_ms"
+    ]
+  },
+  "fixture_package_run_id": "results_package__review_synth",
+  "inventory_n_tasks": 2,
+  "available_labels": [
+    "approach",
+    "retract"
+  ],
+  "enter_bulk_ms": 53.69,
+  "label_task_count": 1,
+  "visible_card_count": 1,
+  "time_to_first_preview_tick_observed": true,
+  "scheduler_stats_after_autoplay": {
+    "generation": 3,
+    "source_token": "results_package__review_synth:bulk_review:approach:2",
+    "max_concurrent": 4,
+    "max_queued": 16,
+    "n_registered_cards": 1,
+    "n_visible": 1,
+    "n_pending": 0,
+    "n_in_flight": 1,
+    "dropped_queue_count": 0,
+    "completed_count": 23,
+    "rejected_stale_count": 0,
+    "cache": {
+      "cache_size": 32,
+      "cached_frames": 7,
+      "cached_indices": [
+        5,
+        1,
+        2,
+        3,
+        4,
+        6,
+        0
+      ],
+      "last_prepared_frame_idx": 0
+    },
+    "playback_policy": "elapsed_time_prepared_fps"
+  },
+  "observed_peak_bounds": {
+    "n_in_flight": 1,
+    "n_pending": 0,
+    "cache_size": 32,
+    "cached_frames": 7
+  },
+  "visible_after_scroll": [
+    "bulk:results_package__review_synth|source_s8_bout_id|bout_dir_a|exclusive|0|1|approach|0|3"
+  ],
+  "frames_while_paused": 0,
+  "hover_distinct_indices": [
+    0,
+    1,
+    2,
+    4,
+    5
+  ],
+  "hover_animation_evidence": "programmatic_distinct_prepared_indices",
+  "expanded_distinct_indices": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "expanded_animation_evidence": "programmatic_distinct_prepared_indices",
+  "loop_probe_indices": [
+    0,
+    1,
+    2,
+    4,
+    5,
+    6,
+    0,
+    2,
+    3,
+    4,
+    5,
+    6,
+    0,
+    2,
+    3,
+    4,
+    5,
+    0
+  ],
+  "loop_wrap_suggested": true,
+  "read_only_ok": true,
+  "visible_playback_visually_verified": false,
+  "manual_visible_desktop_instructions": "Unset QT_QPA_PLATFORM (or set to windows), run `python scripts/_bulk_review_sprint2_gui_smoke.py`, open Bulk Review, select a multi-bout label, and confirm looping preview frames change on visible cards. Do not treat eligibility-bypassed mini fixtures as laboratory acceptance.",
+  "notes": "Offscreen smoke exercises workspace controls, scheduler ticks, and programmatic distinct prepared-frame indices. A static screenshot alone is not proof of working playback. Final laboratory acceptance remains Sprint 5."
+}
