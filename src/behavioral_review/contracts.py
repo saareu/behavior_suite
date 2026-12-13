@@ -61,6 +61,38 @@ BULK_GALLERY_PLAYBACK_HOVER = "hover"
 BULK_GALLERY_SORT_TIME = "time"
 BULK_GALLERY_SORT_DURATION_ASC = "duration_asc"
 BULK_GALLERY_SORT_DURATION_DESC = "duration_desc"
+# Bulk gallery presentation-only display modes (Sprint 4 Focal Identity & Crop).
+BULK_VIEW_MODE_FULL_ARENA = "full_arena"
+BULK_VIEW_MODE_FOCUSED_CROP = "focused_crop"
+BULK_VIEW_MODES = frozenset(
+    {BULK_VIEW_MODE_FULL_ARENA, BULK_VIEW_MODE_FOCUSED_CROP}
+)
+# Fixed focused-crop presentation parameters (not scientific thresholds).
+# Margin is a fraction of the combined reliable body extent, floored in pixels.
+BULK_FOCAL_CROP_MARGIN_FRAC = 0.25
+BULK_FOCAL_CROP_MIN_MARGIN_PX = 16
+# If the clamped crop would still cover this fraction of the prepared frame,
+# cropping provides little benefit → full-arena fallback.
+BULK_FOCAL_CROP_MAX_ARENA_COVERAGE = 0.85
+# Require this fraction of preview frames with reliable dual-animal localization
+# before accepting a fixed crop. MVP uses complete padded-interval coverage
+# (1.0): every prepared frame in the inclusive padded preview must localize
+# both focal and partner. Conservative visualization policy — not a claim of
+# experimentally validated tracking reliability.
+BULK_FOCAL_CROP_MIN_COVERAGE_FRAC = 1.0
+# Presentation-only focused-crop body-extent landmarks drawn from the supported
+# S3 current_lab profile nodes (see tracking_correction.REQUIRED_PROFILE_NODES):
+# anterior ``nose``, central torso ``spine_base``, posterior ``tail_base``.
+# Complete dual localization (≥1 drawable in-bounds node) is necessary but not
+# sufficient for focused crop; these three landmarks must also be present and
+# in-bounds for both identities on every padded-interval frame. ``neck`` and
+# ``headstage`` are intentionally not required (nonessential / implant).
+# Not a new scientific pose-validity contract and not experimentally tuned.
+BULK_FOCAL_CROP_EXTENT_LANDMARKS: tuple[str, ...] = (
+    "nose",
+    "spine_base",
+    "tail_base",
+)
 # Bulk gallery presentation-only filters (Sprint 3; display projection, not science).
 BULK_PRESENTATION_FILTER_ALL = "all"
 BULK_PRESENTATION_FILTER_RETAINED = "retained"

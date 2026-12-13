@@ -1,0 +1,125 @@
+{
+  "evidence_class": "programmatic_pose_enabled_smoke",
+  "visible_desktop_observation": false,
+  "laboratory_acceptance": false,
+  "synthetic_lineage_fixture": true,
+  "disclosure": "Disposable deterministic S9\u2192S6\u2192S4\u2192accepted-S3 lineage with competing newer unrelated S3 run. Exercises production resolver + composition. Focused-crop modes use a fully dual-localized padded clip with supported A\u2013P body extent (nose/spine_base/tail_base) under BULK_FOCAL_CROP_MIN_COVERAGE_FRAC=1.0. Additional disposable lineage fixtures exercise missing-pose and sparse-extent full-arena crop fallback with independent focal markers. Synthetic fixture only \u2014 not genuine laboratory acceptance.",
+  "synthetic_fixture_nodes": [
+    "nose",
+    "neck",
+    "spine_base",
+    "tail_base"
+  ],
+  "steps": [
+    {
+      "step": "resolve_lineage_pose",
+      "available": true,
+      "run_id": "s3__lineage",
+      "kind": "s3_accepted_tracked",
+      "pose_sha256_prefix": "07fb1341766b948f",
+      "matches_lineage": true,
+      "rejected_newer_unrelated": true
+    },
+    {
+      "step": "full_arena_no_overlay",
+      "crop_fallback": true,
+      "crop_rect": [
+        0,
+        0,
+        120,
+        90
+      ],
+      "marker_available_frame2": false,
+      "marker_xy_frame2": null,
+      "fixed_crop_across_indices": false,
+      "opposite_focal_token_differs": true,
+      "opposite_marker_xy": null
+    },
+    {
+      "step": "full_arena_with_focal",
+      "crop_fallback": true,
+      "crop_rect": [
+        0,
+        0,
+        120,
+        90
+      ],
+      "marker_available_frame2": true,
+      "marker_xy_frame2": [
+        19.0,
+        20.0
+      ],
+      "fixed_crop_across_indices": false,
+      "opposite_focal_token_differs": true,
+      "opposite_marker_xy": [
+        71.0,
+        28.0
+      ]
+    },
+    {
+      "step": "crop_no_overlay",
+      "crop_fallback": false,
+      "crop_rect": [
+        2,
+        4,
+        98,
+        49
+      ],
+      "marker_available_frame2": false,
+      "marker_xy_frame2": null,
+      "fixed_crop_across_indices": true,
+      "opposite_focal_token_differs": true,
+      "opposite_marker_xy": null
+    },
+    {
+      "step": "crop_with_focal",
+      "crop_fallback": false,
+      "crop_rect": [
+        2,
+        4,
+        98,
+        49
+      ],
+      "marker_available_frame2": true,
+      "marker_xy_frame2": [
+        17.0,
+        16.0
+      ],
+      "fixed_crop_across_indices": true,
+      "opposite_focal_token_differs": true,
+      "opposite_marker_xy": [
+        69.0,
+        24.0
+      ]
+    },
+    {
+      "step": "missing_pose_crop_fallback_with_independent_focal",
+      "crop_fallback": true,
+      "fallback_reason": "insufficient_reliable_evidence",
+      "focal_marker_during_fallback_frame2": true,
+      "marker_xy_frame2": [
+        19.0,
+        20.0
+      ],
+      "missing_pose_frame5_suppressed": true
+    },
+    {
+      "step": "sparse_extent_full_arena_with_independent_focal",
+      "crop_fallback": true,
+      "fallback_reason": "insufficient_body_extent",
+      "focal_marker_available": true,
+      "marker_node_count": 1
+    }
+  ],
+  "performance": {
+    "resolve_pose_source_ms": 58.569,
+    "open_session_ms": 3.397,
+    "cold_crop_compute_ms": 24.163,
+    "full_arena_no_overlay_compose_ms": 0.264,
+    "full_arena_with_focal_compose_ms": 0.692,
+    "crop_no_overlay_compose_ms": 0.066,
+    "crop_with_focal_compose_ms": 0.526,
+    "cached_crop_lookup_50_ms": 0.027
+  },
+  "screenshots": "unavailable_offscreen_coordinate_evidence_only"
+}

@@ -1,0 +1,80 @@
+{
+  "evidence_class": "programmatic_gui_smoke",
+  "visible_desktop_observation": false,
+  "laboratory_acceptance": false,
+  "synthetic_eligibility_patch": true,
+  "pose_lineage_disclosure": "Mini Sprint fixtures typically lack S6\u2192S4\u2192S3 pose lineage; full-arena fallback and unavailable focal indicator are expected.",
+  "steps": [
+    {
+      "step": "enter_bulk_review",
+      "behavior": "approach",
+      "displayed": 2
+    },
+    {
+      "step": "select_multi_directional_behavior",
+      "behavior": "approach",
+      "task_count": 2,
+      "focal_ids": [
+        0,
+        1
+      ]
+    },
+    {
+      "step": "full_arena_no_overlay",
+      "viewing_mode": "full_arena",
+      "show_focal": false,
+      "display_status": "no_compatible_pose_source",
+      "ui_ms": 4.522
+    },
+    {
+      "step": "full_arena_with_focal",
+      "viewing_mode": "full_arena",
+      "show_focal": true,
+      "display_status": "no_compatible_pose_source",
+      "ui_ms": 6.027
+    },
+    {
+      "step": "crop_with_focal",
+      "viewing_mode": "focused_crop",
+      "show_focal": true,
+      "display_status": "no_compatible_pose_source",
+      "ui_ms": 4.881
+    },
+    {
+      "step": "crop_without_focal",
+      "viewing_mode": "focused_crop",
+      "show_focal": false,
+      "display_status": "no_compatible_pose_source",
+      "ui_ms": 5.156
+    },
+    {
+      "step": "expand_card",
+      "card_id": "bulk:results_package__review_synth|source_s8_bout_id|approach_f0|exclusive|0|1|approach|0|2"
+    },
+    {
+      "step": "switch_opposite_focal",
+      "from_focal": 0,
+      "to_focal": 1
+    },
+    {
+      "step": "mark_with_display_modes_active",
+      "marked_count": 1,
+      "mark_persist_ms": 3.65,
+      "viewing_mode": "focused_crop"
+    },
+    {
+      "step": "unmark"
+    },
+    {
+      "step": "switch_label",
+      "behavior": "engaged"
+    },
+    {
+      "step": "close_page"
+    }
+  ],
+  "performance": {},
+  "exit_notes": [],
+  "fixture_package": "results_package__review_synth",
+  "pose_session_available": false
+}

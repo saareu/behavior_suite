@@ -1,12 +1,14 @@
 # Subsystem 10 — Bulk Behavioral Review MVP
 
-**Status:** Increment 1A **architecturally accepted**. Increment 1B **architecturally accepted**. Increment 1C **architecturally accepted**. Increment 1D **architecturally accepted**. Increment 1E **architecturally accepted**. Increments **1A–1E complete**. **Sprint 1 — Bulk Review Core — complete** (headless Core acceptance only). **Sprint 2 — Animated Label Gallery — architecturally accepted and complete** (read-only presentation-only GUI). **Sprint 3 — Interactive Bulk Review — architecturally accepted and complete** after integration (interactive marking/approval/async GUI wiring). **Sprint 4 — Focal Identity & Crop — next planned sprint; not started.** Entire Bulk Review MVP remains **incomplete**. Do **not** mark the entire Bulk Review MVP or S10 complete. Do **not** begin Sprint 4.
+**Status:** Increment 1A **architecturally accepted**. Increment 1B **architecturally accepted**. Increment 1C **architecturally accepted**. Increment 1D **architecturally accepted**. Increment 1E **architecturally accepted**. Increments **1A–1E complete**. **Sprint 1 — Bulk Review Core — complete** (headless Core acceptance only). **Sprint 2 — Animated Label Gallery — architecturally accepted and complete** (read-only presentation-only GUI). **Sprint 3 — Interactive Bulk Review — architecturally accepted and complete** after integration (interactive marking/approval/async GUI wiring). **Sprint 4 — Focal Identity & Crop — architecturally accepted and complete after successful integration** (presentation-only; Case B/G crop-safety corrections included). Entire Bulk Review MVP remains **incomplete**. Do **not** mark the entire Bulk Review MVP or S10 complete. Do **not** begin Sprint 5 from this closure.
 
 **Architectural acceptance (Increment 1E):** accepted against start baseline `b12517f4aa00c33fe7bf1b092fd8e3286d51269b`.
 
 **Sprint 2 start baseline:** `2fbac5fd9dac328dec35c1c25c515589c0d9b585` (Sprint 1 Core on remote main). Sprint 2 is **architecturally accepted and complete** after integration (shared scheduler stall correction + elapsed-time playback included).
 
 **Sprint 3 start baseline:** `407aa599f6f0a3a7190231fb881084163ec4d9d4` (Sprint 2 closure on integrated main). Sprint 3 is **architecturally accepted and complete** after integration.
+
+**Sprint 4 start baseline:** `e2f79d224623bc00be0882c5b2059a86291dcecf` (Sprint 3 closure on integrated main). Sprint 4 is **architecturally accepted and complete after successful integration**.
 
 **Date:** 2026-12-10  
 **Baseline (1E start):** `b12517f4aa00c33fe7bf1b092fd8e3286d51269b` (integrated 1D on remote main)  
@@ -111,7 +113,7 @@ Bulk workspace:
 
 **Sprint 1 — Bulk Review Core — complete** (Increments 1A–1E). This is headless Core acceptance, not GUI or laboratory acceptance. **Sprint 2 — Animated Label Gallery — architecturally accepted and complete** (read-only presentation only). **Sprint 3 — Interactive Bulk Review — architecturally accepted and complete** after integration (interactive marking/approval/async GUI wiring; not laboratory MVP acceptance).
 
-Do **not** mark the entire Bulk Review MVP complete. **Sprint 4 — Focal Identity & Crop** is the next planned sprint and is **not started**. Do **not** begin Sprint 4 from this note.
+Do **not** mark the entire Bulk Review MVP complete. **Sprint 4 — Focal Identity & Crop** is **architecturally accepted and complete** after integration (see §12D). **Sprint 5 — Laboratory MVP Acceptance** is the next planned sprint and is **not started**. Do **not** begin Sprint 5 from this note.
 
 ---
 
@@ -127,6 +129,7 @@ Package: `src/behavioral_review/` (Qt-free).
 | `ethogram.py` | Display evidence: `manually_removed` ≠ unobserved automation |
 | `qc.py` | Additive reason-aware undefined summaries; total-label coverage preserved |
 | `bulk_tasks.py` | Immutable automated exclusive task inventory (1A); duration_asc/desc presentation sorts |
+| `bulk_focal_display.py` | Sprint 4 presentation-only lineage pose pin, fixed crop, focal halo composition |
 | `bulk_gallery.py` | Sprint 2 read-only BulkTask→GalleryCard adapter + presentation/query helpers |
 | `bulk_interactive.py` | Sprint 3 Qt-free presentation projection + pending-publish warnings (no scientific authority) |
 | `bulk_decisions.py` | Sparse pending decision store + sidecar persistence + approval-boundary helpers + journal epoch extraction (1B/1C) |
@@ -857,7 +860,8 @@ Programmatic offscreen smoke: `scripts/_bulk_review_sprint2_gui_smoke.py` →
 - Non-virtualized card construction for very large labels may stress Qt layout / memory (one retained thumbnail frame per card that received a preview).
 - Scheduler `close(wait=False)` may briefly finish in-flight decode after teardown (existing Gallery A1 contract).
 - Native Qt shutdown / `0xC0000409` STATUS_STACK_BUFFER_OVERRUN-class exits observed historically on Windows GUI suites remain under observation; broad shutdown redesign is out of Sprint 2 scope unless a new scheduler-related blocker appears.
-- No focal overlays / cropped previews (**Sprint 4** deferred).
+- No focal overlays / cropped previews in Sprint 2 itself (**Sprint 4** delivered
+  separately; see §12D).
 - Interactive bulk scientific controls delivered in Sprint 3 (see §12C); Sprint 2
   itself did not implement them.
 - Laboratory / NAS acceptance (**Sprint 5** deferred).
@@ -869,8 +873,8 @@ Programmatic offscreen smoke: `scripts/_bulk_review_sprint2_gui_smoke.py` →
 playback included). Do **not** mark the entire Bulk Review MVP complete.
 **Sprint 3 — Interactive Bulk Review** is separately **architecturally
 accepted and complete** after integration (see §12C). **Sprint 4 — Focal
-Identity & Crop** remains the next planned sprint and is **not started**.
-Do **not** begin Sprint 4.
+Identity & Crop** is separately **architecturally accepted and complete** after
+integration (see §12D). **Sprint 5** is next planned and **not started**.
 
 ### Sprint 2 verification evidence (retained)
 
@@ -923,10 +927,10 @@ acceptance tests):
 **Status:** **Architecturally accepted and complete after integration.** This
 sprint wires Sprint 1 Core bulk semantics into the existing S10 page and
 `BehavioralReviewController`. It does **not** mark the entire Bulk Review MVP
-complete, does **not** constitute laboratory acceptance, and does **not**
-authorize Sprint 4 focal overlays. **Sprint 4 — Focal Identity & Crop** is the
-next planned sprint and is **not started**. **Do not begin Sprint 4** from this
-note.
+complete and does **not** constitute laboratory acceptance. **Sprint 4 — Focal
+Identity & Crop** is separately **architecturally accepted and complete** after
+integration (see §12D). **Sprint 5 — Laboratory MVP Acceptance** is the next
+planned sprint and is **not started**. **Do not begin Sprint 5** from this note.
 
 **Sprint 3 start baseline:** `407aa599f6f0a3a7190231fb881084163ec4d9d4` (Sprint 2
 closure on integrated main).
@@ -1120,10 +1124,292 @@ Explicit limitations (binding; **not** already verified as laboratory acceptance
 - Publication warning behavior is verified. Published-artifact evidence through
   the complete GUI workflow remains incompletely reported.
 
-### Deferred Sprint 4 / 5
+### Deferred Sprint 5
 
-- **Sprint 4 — Focal Identity & Crop:** next planned sprint; **not started**.
-- **Sprint 5 — Bulk Review laboratory MVP acceptance:** not started.
+- **Sprint 5 — Bulk Review laboratory MVP acceptance:** not started. Sprint 5
+  obligations established during Sprint 3 closure remain binding (see §12C) and
+  are extended by Sprint 4 crop-mode measurement obligations (see §12D).
+
+---
+
+## 12D. Sprint 4 — Focal Identity & Crop (architecturally accepted and complete)
+
+**Start baseline:** `e2f79d224623bc00be0882c5b2059a86291dcecf`  
+**Status:** **Architecturally accepted and complete after successful integration**.
+Presentation/media increment only (Case B + Case G crop-safety corrections
+included). Do **not** begin Sprint 5 from this closure. Do **not** mark the
+entire Bulk Review MVP complete. Do **not** relax the accepted crop-safety
+policy without separate evidence and approval.
+
+### Selected pose source and lineage
+
+- **Primary:** accepted S3 `tracked_pose.parquet` resolved through the pinned
+  S9 package lineage **S6 → S4 → source_s3**.
+- Never auto-selects the newest S3/S4 run from the session directory.
+- Requires `validate_accepted_s3_run` (accepted state + digest match + prepared
+  sync present).
+- Optional prepared-video SHA agreement with the opened S9 package when the
+  lineage records a video digest.
+- If lineage/acceptance is unavailable: pose session is unavailable; full-arena
+  fallback; no invented marker.
+
+**Why S3 (not S4 densified pose) as the Sprint 4 MVP source:**
+
+- Coordinates are already in **prepared-video pixel space**.
+- Frame binding is exact via `prepared_frame_idx` / `frame_idx` (no new
+  dense→prepared timebase).
+- Track integers are the same identity grain as exclusive `BulkTask.focal_id` /
+  `partner_id`.
+- Avoids treating S4 gap-fill / resample geometry as observed animal extent for
+  crop construction.
+- Existing overlay adapters (`PreparedPoseAdapter` / S3 pose layer) already
+  document prepared-domain tracked identities.
+
+S4 remains lineage-reachable and may be reconsidered later for denser coverage
+with explicit observed-provenance filtering; it is **not** the Sprint 4 MVP
+authority.
+
+### Identity mapping
+
+- Focal/partner come **only** from the immutable `BulkTask`
+  (`focal_id`, `partner_id`).
+- Pose `track` integers bind directly to those IDs (arbitrary supported integer
+  identities; not hardcoded M1/M2).
+- Opposite-direction tasks over the same prepared interval keep distinct
+  composition tokens (`focal=` / `partner=`).
+- Never infer identity from card position, body size, proximity, prediction, or
+  the focal filter alone.
+
+### Reliability / missingness policy
+
+- Reliable point: finite `x,y` + parseable `track` (matches existing S3 overlay
+  drawable policy — **no invented confidence threshold**).
+- Presentation bounds: finite coordinates outside prepared-video half-open
+  bounds `[0, width) × [0, height)` are **not** valid evidence for focused
+  cropping or focal-marker placement (presentation-only validation; S3
+  artifacts are not rewritten).
+- Missing/unmapped frame or absent identity: suppress graphical indicator for
+  that frame; preserve textual task identity; optional “focal pose unavailable”
+  badge.
+- No pose interpolation, smoothing, identity swap, neighboring-frame inference,
+  or S4 reconstructed coordinates for this crop-safety policy.
+- No stale-position carry-forward across frames.
+
+### Fixed focused crop
+
+- Constructed once per task over the **padded preview prepared-frame interval**
+  (including context frames), not from the current displayed frame alone.
+- Uses body extent of **both** focal and partner (all valid in-bounds reliable
+  nodes) across the **complete** padded interval.
+- Fixed rectangle for the whole clip (no moving camera).
+- Default margin: `BULK_FOCAL_CROP_MARGIN_FRAC=0.25` of combined extent **per axis**
+  (`margin_x = max(16, 0.25·span_x)`, `margin_y = max(16, 0.25·span_y)`), added on
+  **both** sides; floor `BULK_FOCAL_CROP_MIN_MARGIN_PX=16` prepared pixels; scales
+  with animal extent, not a tuning panel.
+- Floor/ceil then clamp to prepared-video bounds; aspect handled by existing
+  widget fit (no forced aspect on the crop rectangle).
+- After clamping, every valid observed extent used for the crop must still lie
+  inside the rectangle; otherwise full-arena fallback.
+- Arena-coverage fallback: `(crop_w·crop_h) / (frame_w·frame_h) ≥ 0.85`.
+
+**Exact `BULK_FOCAL_CROP_MIN_COVERAGE_FRAC=1.0` definition (as implemented):**
+
+| Term | Definition |
+| --- | --- |
+| Denominator | Count of prepared frames in inclusive padded preview interval `[lo, hi]` |
+| Dual-localization numerator | Frames where **both** focal and partner have sufficient valid spatial localization |
+| Sufficient localization predicate | Existing S3 drawable contract: ≥1 finite parseable body node **in prepared-video bounds** for that identity/frame. Used for focal indication and as a necessary crop precondition. No invented confidence threshold. |
+| Body-extent numerator | Frames where **both** identities additionally satisfy the crop body-extent predicate below |
+| Crop body-extent predicate | Supported S3 current_lab landmarks in-bounds and finite: anterior `nose`, central torso `spine_base`, posterior `tail_base` (`BULK_FOCAL_CROP_EXTENT_LANDMARKS`). Drawn from `tracking_correction.REQUIRED_PROFILE_NODES`; does **not** require `neck`, `headstage`, ears, or tail-tip. Presentation eligibility only — **not** a new scientific pose-validity contract and **not** experimentally tuned. |
+| Focused-crop eligibility | Both numerators must reach `≥ MIN_COVERAGE_FRAC` (default `1.0`). Single-node localization alone is **not** sufficient to authorize a focused crop. |
+| Grain | Prepared frames (not pose rows / not nodes) |
+| Per-animal? | **No** — simultaneous dual presence **and** dual body-extent required on **every** counted frame |
+| AABB evidence (when eligible) | All in-bounds finite nodes for both identities on extent-passing frames form the AABB (includes nonessential nodes when present) |
+| Missing/gaps | Any required frame lacking either identity → incomplete localization → full arena. Any required frame lacking the extent triad for either identity → insufficient body extent → full arena. No allowable missing-frame %; no interpolation |
+| Invalid coords | Non-finite dropped at index; **finite out-of-frame excluded** from crop evidence, extent landmarks, and marker placement |
+| Bout vs padding | **Not** evaluated separately — one padded window; missing localization or extent in padding is a valid full-arena reason |
+
+Complete padded-interval dual localization is **necessary but not sufficient**
+for crop eligibility: adequate supported body-extent evidence is an additional
+presentation condition, and geometry / arena-area checks still apply. This is
+an intentionally conservative **visualization** policy, not a claim of
+experimentally validated tracking reliability.
+
+**Drawable focal localization vs crop extent:** a single surviving in-bounds
+node remains sufficient for **focal-indicator** placement (existing drawable
+policy). Focused **crop** requires the A–P extent triad for both identities
+across the complete padded interval. Sparse or single-region localization
+therefore yields full-arena crop fallback while an independent focal marker
+may still draw.
+
+**Limitation (pose-derived body extent):** the presentation predicate uses only
+existing supported landmarks; it does not reconstruct missing nodes, does not
+prove biological completeness, and has not been experimentally validated for
+crop availability rates. Sessions whose accepted S3 pose lacks the triad will
+conservatively fall back to full arena. **Sprint 5 measurement obligation:**
+record crop availability and fallback reasons (including
+`insufficient_body_extent`) by session and behavior — do not treat the
+predicate as lab-validated from this note.
+
+**Full-arena fallback when:**
+
+- no compatible pose source;
+- required identity absent;
+- incomplete dual-animal localization (`localized_covered/n_frames < 1.0`);
+- incomplete dual body-extent (`extent_covered/n_frames < 1.0`);
+- invalid geometry / clamped crop would omit observed extent;
+- crop would cover `≥ BULK_FOCAL_CROP_MAX_ARENA_COVERAGE=0.85` of the arena;
+- no valid in-bounds extent remains after coordinate validation.
+
+Crop failure never blocks mark/approve or other scientific review operations.
+Focal indication remains **independent** of crop eligibility: full-arena
+fallback may still show a valid focal marker; missing partner does not suppress
+a valid focal; missing/invalid focal evidence suppresses the marker for that
+frame only.
+
+#### Sprint 4 crop-safety correction (Case B + Case G; architecturally accepted)
+
+**Confirmed production defect (case B):** under the prior permissive
+`BULK_FOCAL_CROP_MIN_COVERAGE_FRAC=0.5` policy, when one animal was missing for a
+contiguous half of the padded clip and dual-coverage was exactly `0.5`, a fixed
+crop built only from dual-present frames could omit observed extents of the
+*present* animal during the single-animal half while those frames were still
+displayed under focused crop. Expanding the rectangle to include all observed
+points is not sufficient by itself when an unobserved animal may leave the crop.
+Repro (retained; must remain safe):
+`tests/behavioral_review/test_bulk_review_sprint4_final_verification.py::test_crop_safety_B_contiguous_half_missing_observed_extent`.
+
+**Case G acceptance condition:** single-node localization must not be treated as
+sufficient focused-crop evidence. Repro / regressions:
+`tests/behavioral_review/test_bulk_review_sprint4_final_verification.py::test_crop_safety_G_sparse_body_points`.
+
+**Correction (authorized and accepted, presentation-only):** replace the
+permissive 50% aggregate dual-coverage policy with **complete padded-interval
+dual localization** (`MIN_COVERAGE_FRAC=1.0`), exclude invalid/out-of-frame
+coordinates from crop/marker evidence, retain post-clamp observed-extent
+inclusion, and require the supported A–P body-extent predicate
+(`nose`/`spine_base`/`tail_base`) for focused-crop eligibility while keeping
+single-node drawable focal indication. Scientific bout duration, preview
+padding, lineage, and Core behavior are unchanged. Independent focal indication
+during full-arena fallback is retained. Exact fallback reasons include
+`insufficient_reliable_evidence`, `insufficient_body_extent`,
+`crop_covers_most_of_arena`, `invalid_crop_geometry`, `no_compatible_pose_source`,
+`identity_absent_in_pose`, and `pose_outside_prepared_bounds`. This policy is
+**presentation-only** and does **not** claim experimentally validated tracking
+reliability. Do **not** relax it without separate evidence and approval. Sprint 5
+measurement obligations below remain binding and are **not** yet verified.
+
+### Coordinate / timing transforms
+
+| Domain | Contract |
+| --- | --- |
+| Task science | Inclusive dense interval on `BulkTask` (unchanged) |
+| Preview clip | Existing `SyncMap` + padded `GalleryPreviewPlan` prepared bounds |
+| Pose | Prepared-frame index → S3 rows (`prepared_frame_idx` or `frame_idx`) |
+| Crop | Axis-aligned prepared-pixel rectangle; marker mapped by subtracting `(x0,y0)` |
+| Widget | Existing `fit_image_target_rect` on the composed BGR frame |
+
+### Composition / cache identity
+
+- Scheduler LRU remains **raw decoded frames** (32 entries; 4 concurrent / 16 queued unchanged).
+- Task-specific composition (crop + optional focal halo) applied after decode
+  using `BulkFocalDisplaySession` (bounded in-memory crop/window caches; not
+  scientific authority; not persistent media cache).
+- Scheduler `source_token` includes `bulk_display_generation` + viewing mode +
+  focal-indicator switch so rapid mode changes reject stale in-flight frames.
+- Composition token also embeds focal/partner + pose pin digest so opposite
+  directions cannot reuse composed media.
+
+### Visual controls
+
+Independent compact gallery controls:
+
+- Viewing mode: Full arena (default) / Focused crop
+- Focal indicator: Show (preferred default when pose available) / Hide
+
+All four combinations are supported. Display-mode changes do not mutate pending
+intent, applied science, inventory, or decision generation.
+
+### Modules
+
+| Module | Role |
+| --- | --- |
+| `behavioral_review/bulk_focal_display.py` | Lineage pose pin, windowed pose access, fixed crop, composition |
+| `ui/controllers/behavioral_review_controller.py` | Display policy state; compose on bulk preview tick; token identity |
+| `ui/pages/behavioral_review_page.py` | Compact View / Show focal controls |
+| `ui/widgets/bulk_label_gallery_view.py` | Unchanged card chrome; receives composed frames |
+
+### Scientific preservation
+
+Display-mode changes must not alter: immutable task identity; focal/partner;
+scientific interval; automated classification; draft states; pending decisions;
+journal events/cursor; approval authority; current validity. No new scientific
+events. Crop/focal highlighting do not require a writable draft.
+
+### GUI evidence limitations
+
+- Programmatic offscreen smoke (fallback path): `scripts/_bulk_review_sprint4_gui_smoke.py`
+  → `docs/roadmap/_bulk_review_sprint4_gui_smoke_evidence.json`.
+- Synthetic eligibility patches; mini fixtures usually lack genuine S6→S4→S3
+  pose lineage (fallback disclosed).
+- **Positive pose-enabled smoke (synthetic lineage):**
+  `scripts/_bulk_review_sprint4_pose_enabled_smoke.py`
+  → `docs/roadmap/_bulk_review_sprint4_pose_enabled_smoke_evidence.json`.
+  Disposable S9→S6→S4→accepted-S3 + competing newer unrelated S3; production
+  resolver + four-mode composition + missing-pose suppression + opposite focals.
+  Screenshots unavailable offscreen (coordinate evidence only).
+- Not visible desktop observation; not laboratory acceptance.
+
+### Sprint 4 acceptance status
+
+**Architecturally accepted and complete after successful integration** against
+baseline `e2f79d2…`. Case B and Case G crop-safety corrections are included
+(complete padded-interval dual localization + supported A–P body-extent
+predicate; see above). Do **not** begin Sprint 5 coding from this closure. Do
+**not** mark the entire Bulk Review MVP complete. Preserve all Sprint 5
+laboratory acceptance obligations, including the crop-mode measurement
+obligations listed below.
+
+### Sprint 4 final verification evidence (retained)
+
+Retain the actual reported final verification evidence (do **not** double-count
+overlapping suites; do **not** invent an exit code for a backgrounded shell
+task that did not record one):
+
+| Suite | Assertions / result | Process exit |
+| --- | --- | --- |
+| Sprint 4 focused/final/UI (`test_bulk_review_sprint4_*.py` + UI display) | **33 passed** | **0** |
+| Focused Case B + Case G + contract checks (3 tests) | **3 passed** (body output) | Backgrounded shell task did **not** record a process exit code; distinguish from the independently successful full Sprint 4 suite above |
+| Pose-enabled smoke (`_bulk_review_sprint4_pose_enabled_smoke.py`) | four-mode + sparse-extent fallback | **0** |
+| Fallback GUI smoke (`_bulk_review_sprint4_gui_smoke.py`) | mini-fixture fallback path | **0** |
+| Sprint 2/3 playback/interaction regressions | **58 passed** | **0** |
+| Targeted Ruff | clean | **0** |
+| Targeted Mypy | clean | **0** |
+| Sprint 1 Core 1A–1E | **170 passed** (retained previous successful evidence) | **0** (not newly rerun in the final Case G correction) |
+
+Case B and Case G regression success is retained via the focused checks and the
+full Sprint 4 suite. Do **not** double-count overlapping Case B/G assertions
+inside the 33-test suite.
+
+Preserved disclosures:
+
+- Timestamp-boundary lifecycle observation with unrecovered exact values
+  (unchanged by this presentation correction).
+- Historical Windows atomic-replace failures.
+- Historical native Qt shutdown aborts.
+- No automatic retry masking.
+
+### Sprint 4 evidence limitations (binding)
+
+- Synthetic disposable lineage-backed pose fixtures only.
+- Updated synthetic body landmarks used for positive crop verification
+  (`nose` / `neck` / `spine_base` / `tail_base`).
+- Offscreen / programmatic evidence only; coordinate-level composition evidence.
+- No visible desktop observation; no laboratory acceptance; no NAS validation.
+- Mini-fixture GUI smoke lacks native pose lineage and exercises fallback.
+- The anatomical extent predicate is a conservative **presentation** policy, not
+  a validated biological or tracking-reliability threshold.
+- Do **not** claim that actual laboratory crop availability has been established.
 
 ### Performance measurements (summary)
 
@@ -1136,6 +1422,25 @@ Clarify separately (local temp; NAS not measured):
 | Qt card / UI refresh | smoke `mark_ui_refresh_ms` | ~2.6–2.8 ms on small gallery |
 | Filter/layout membership change | workspace + smoke | incremental `apply_card_states` when decision-only; full `set_presentation` when membership/generation changes |
 | GUI event-loop impact during delayed approve | async Gate test | event-loop ticks continue while worker is gated |
+| Pose source resolve (synthetic lineage) | `_bulk_review_sprint4_pose_enabled_smoke_evidence.json` | ~55 ms first resolve |
+| Open pose session | same | ~3 ms |
+| Cold fixed-crop compute (complete-coverage + A–P extent) | same | ~24 ms |
+| Warm compose (3 frames / mode) | same | ~0.06–0.65 ms after cold path |
+| Cached fixed-crop lookup ×50 | same | ~0.03 ms |
+
+Pose-enabled timings are local synthetic fixtures only — not NAS / laboratory proof.
+O(1) pose-window lookup is not end-to-end latency proof. Stricter crop
+eligibility did not introduce a new media worker architecture; scheduler
+bounds (4 concurrent / 16 queued / 32 LRU raw frames) are unchanged.
+
+### Timestamp-boundary observation (retained limitation)
+
+Prior Sprint 4 verification could not recover the exact expected and actual
+timestamp strings from an isolated lifecycle failure. That limitation remains
+documented. This crop-safety correction does **not** modify production
+timestamp or reconciliation behavior and does **not** claim definitive root
+cause or definitive independence from Sprint 4 without evidence. If the
+failure recurs, preserve the exact assertion and observed values.
 
 Ordinary unfiltered marking does not rebuild inventory, recreate all cards,
 restart unrelated media, regenerate scientific projection, or append journal
@@ -1173,7 +1478,9 @@ reconciliation.
 
 ### Sprint 5 acceptance obligations (explicit; not yet verified)
 
-Carry the following into Sprint 5. Do **not** mark these as already verified:
+**Sprint 5 — Laboratory MVP Acceptance** is the next planned sprint and is
+**not started**. Carry the following into Sprint 5. Do **not** mark these as
+already verified:
 
 1. Execute the complete user-facing workflow on a genuinely eligible disposable
    laboratory source.
@@ -1185,14 +1492,28 @@ Carry the following into Sprint 5. Do **not** mark these as already verified:
 5. Assess full-session approval and NAS sidecar persistence performance.
 6. Assess application shutdown and durable recovery behavior in the intended
    laboratory environment.
+7. Measure focused-crop availability by session and behavior under the accepted
+   crop-safety policy.
+8. Record the distribution of crop fallback reasons (including all exact reason
+   strings produced by presentation composition).
+9. Measure the frequency of `insufficient_body_extent` specifically.
+10. Assess practical usefulness of full-arena and focused-crop modes on real
+    laboratory sessions (presentation usefulness only; not science authority).
+11. Measure actual pose-enabled playback responsiveness on laboratory sessions
+    (scheduler bounds remain 4 concurrent / 16 queued / 32 LRU raw frames).
+
+Do **not** relax the accepted crop-safety policy without separate evidence and
+approval.
 
 ### Sprint 3 acceptance status
 
 **Architecturally accepted and complete after integration** against baseline
 `407aa599…`. Final verification evidence is recorded above and in
 `tests/ui/test_bulk_review_sprint3_async.py`. Do **not** mark the entire Bulk
-Review MVP complete. **Sprint 4 — Focal Identity & Crop** is next planned and
-**not started**. Do **not** begin Sprint 4 from this note.
+Review MVP complete. **Sprint 4 — Focal Identity & Crop** is **architecturally
+accepted and complete** after integration (see §12D). **Sprint 5 — Laboratory
+MVP Acceptance** is next planned and **not started**. Do **not** begin Sprint 5
+from this note.
 
 ---
 
@@ -1225,9 +1546,9 @@ NAS performance at this closure.
 - No eligible end-to-end laboratory validation for bulk review.
 - No measured NAS / shared-filesystem performance.
 - Sprint 2 provides read-only Bulk GUI + shared-scheduler playback;
-  Sprint 3 interactive bulk decision wiring is complete (§12C). Focal
-  crop/overlays (Sprint 4) and visible desktop / laboratory acceptance
-  (Sprint 5) remain deferred.
+  Sprint 3 interactive bulk decision wiring is complete (§12C); Sprint 4
+  focal identity / fixed crop is complete (§12D). Visible desktop /
+  laboratory acceptance (Sprint 5) remains deferred.
 - Synthetic fixture sizes remain much smaller than full laboratory sessions.
 - Callers must discard/reopen `BulkDecisionStore` after WriterLock release/reacquire; stale instances remain bound to the prior authorizing `holder_id`.
 - Sprint 3 controller wiring invokes `reconcile_bulk_decisions_after_cursor_move`
@@ -1253,15 +1574,18 @@ Completed Bulk Review Core provides:
 - Scoped equivalent batch regeneration
 - Existing publication compatibility
 
-**Not complete:** entire Bulk Review MVP; Focal Identity/Crop (Sprint 4 —
-next planned, not started); laboratory MVP acceptance (Sprint 5; see §12C
-acceptance obligations); Product Quality Sprint 4.
+**Not complete:** entire Bulk Review MVP; laboratory MVP acceptance (Sprint 5;
+see §12C/§12D acceptance obligations); Product Quality Sprint 4.
 
 **Sprint 2 complete separately:** animated read-only label gallery with
 accepted shared-scheduler elapsed-time playback (see §12B).
 
 **Sprint 3 complete separately:** interactive bulk marking/approval/async
 GUI wiring (see §12C).
+
+**Sprint 4 complete separately:** presentation-only focal identity indication
+and conservative fixed focused crop, including accepted Case B/G corrections
+(see §12D).
 
 ---
 

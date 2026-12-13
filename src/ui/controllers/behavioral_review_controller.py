@@ -22,6 +22,7 @@ from behavioral_review import (
     BULK_GALLERY_PLAYBACK_HOVER,
     BULK_GALLERY_SORT_TIME,
     BULK_PRESENTATION_FILTER_ALL,
+    BULK_VIEW_MODE_FULL_ARENA,
     EXCLUSIVE_ETHOGRAM_LABELS,
     GALLERY_DEFAULT_MAX_CONCURRENT_PREVIEWS,
     GALLERY_DEFAULT_PREVIEW_PAD_SEC,
@@ -42,6 +43,8 @@ from behavioral_review import (
     BulkApprovalError,
     BulkDecisionError,
     BulkDecisionStore,
+    BulkDisplayPolicy,
+    BulkFocalDisplaySession,
     BulkGalleryPresentation,
     BulkLabelPresentationState,
     BulkTaskInventory,
@@ -49,6 +52,7 @@ from behavioral_review import (
     EditingSession,
     GalleryCard,
     GalleryIndex,
+    GalleryPreviewFrame,
     GalleryPreviewScheduler,
     GalleryQuery,
     InspectionError,
@@ -64,7 +68,9 @@ from behavioral_review import (
     build_gallery_from_automated_bouts,
     build_gallery_from_published_review,
     build_gallery_from_working_draft,
+    bulk_display_policy_from_state,
     classify_analysis_source,
+    compose_raw_or_passthrough,
     deep_link_target_for_card,
     eligible_bulk_playback_card_ids,
     filter_bindings_by_presentation,
@@ -74,6 +80,8 @@ from behavioral_review import (
     inspect_bulk_label_review_state,
     normalize_bulk_gallery_sort,
     normalize_bulk_presentation_filter,
+    normalize_bulk_viewing_mode,
+    open_bulk_focal_display_session,
     open_editing_session,
     reconcile_bulk_decisions_after_cursor_move,
     reopen_reviewed_run,
@@ -496,6 +504,12 @@ class BehavioralReviewUiState:
     bulk_outcome_message: str | None = None
     bulk_outcome_kind: str | None = None
     bulk_decision_generation: int = 0
+    # Sprint 4 presentation-only focal indicator / focused crop (independent).
+    bulk_viewing_mode: str = BULK_VIEW_MODE_FULL_ARENA
+    bulk_show_focal_indicator: bool = True
+    bulk_display_generation: int = 0
+    bulk_focal_display_session: BulkFocalDisplaySession | None = None
+    bulk_display_status: str | None = None
 
 
 class BehavioralReviewController:
@@ -2524,7 +2538,10 @@ class BehavioralReviewController:
             and self.state.bulk_expanded_card_id is None
         ):
             return []
-        return scheduler.tick()
+        frames = scheduler.tick()
+        if self.state.view_mode != VIEW_MODE_BULK:
+            return frames
+        return self._compose_bulk_preview_frames(frames)
 
     def pause_gallery_previews(self) -> None:
         scheduler = self.state.gallery_preview_scheduler
@@ -2545,10 +2562,7 @@ class BehavioralReviewController:
         scheduler = self.state.gallery_preview_scheduler
         if scheduler is not None:
             if self.state.view_mode == VIEW_MODE_BULK:
-                token = (
-                    f"{self.state.package_run_id}:{GALLERY_SOURCE_BULK}:"
-                    f"{self.state.bulk_behavior_name}:{self.state.bulk_generation}"
-                )
+                token = self._bulk_scheduler_token()
             else:
                 token = (
                     f"{self.state.package_run_id}:{self.state.gallery_source_kind}:"
@@ -2649,11 +2663,9 @@ class BehavioralReviewController:
             return
         video_path = session.inspection.video.video_path
         if index.source.source_kind == GALLERY_SOURCE_BULK:
-            token = (
-                f"{self.state.package_run_id}:{GALLERY_SOURCE_BULK}:"
-                f"{self.state.bulk_behavior_name}:{self.state.bulk_generation}"
-            )
+            token = self._bulk_scheduler_token()
             token_prefix = f"{self.state.package_run_id}:{GALLERY_SOURCE_BULK}:"
+            self._ensure_bulk_focal_display_session()
         else:
             token = (
                 f"{self.state.package_run_id}:{index.source.source_kind}:"
@@ -2699,6 +2711,9 @@ class BehavioralReviewController:
             and current.package_run_id == package_run_id
         ):
             return current
+        # Package identity changed — drop presentation pose session.
+        self.state.bulk_focal_display_session = None
+        self.state.bulk_display_status = None
         bouts = session.inspection.source.behavior_bouts
         inventory = build_bulk_task_inventory(
             bouts,
@@ -2874,6 +2889,37 @@ class BehavioralReviewController:
         if self.state.view_mode == VIEW_MODE_BULK:
             return self.refresh_bulk_gallery()
         return self.state.bulk_presentation
+
+    def set_bulk_viewing_mode(self, mode: str) -> str:
+        """Presentation-only arena/crop mode; does not mutate science or staging."""
+
+        try:
+            value = normalize_bulk_viewing_mode(mode)
+        except InspectionError as exc:
+            raise BehavioralReviewUiError(str(exc)) from exc
+        if value == self.state.bulk_viewing_mode:
+            return value
+        self.state.bulk_viewing_mode = value
+        self.state.bulk_display_generation += 1
+        self.invalidate_gallery_previews()
+        return value
+
+    def set_bulk_show_focal_indicator(self, enabled: bool) -> bool:
+        """Presentation-only focal halo toggle; independent of viewing mode."""
+
+        value = bool(enabled)
+        if value == bool(self.state.bulk_show_focal_indicator):
+            return value
+        self.state.bulk_show_focal_indicator = value
+        self.state.bulk_display_generation += 1
+        self.invalidate_gallery_previews()
+        return value
+
+    def bulk_display_policy(self) -> BulkDisplayPolicy:
+        return bulk_display_policy_from_state(
+            viewing_mode=self.state.bulk_viewing_mode,
+            show_focal_indicator=self.state.bulk_show_focal_indicator,
+        )
 
     def bulk_scheduler_stats(self) -> dict[str, Any]:
         scheduler = self.state.gallery_preview_scheduler
@@ -3316,6 +3362,118 @@ class BehavioralReviewController:
             )
         return behavior
 
+    def _bulk_scheduler_token(self) -> str:
+        """Include display-mode identity so stale composed frames are rejected."""
+
+        policy = self.bulk_display_policy()
+        return (
+            f"{self.state.package_run_id}:{GALLERY_SOURCE_BULK}:"
+            f"{self.state.bulk_behavior_name}:{self.state.bulk_generation}:"
+            f"d{self.state.bulk_display_generation}:{policy.composition_token()}"
+        )
+
+    def _ensure_bulk_focal_display_session(self) -> BulkFocalDisplaySession | None:
+        """Lazy lineage-compatible pose session for bulk presentation composition."""
+
+        session = self.state.editing_session
+        if session is None or self.state.package_dir is None:
+            self.state.bulk_focal_display_session = None
+            self.state.bulk_display_status = "no_package"
+            return None
+        video = session.inspection.video
+        if video is None:
+            self.state.bulk_focal_display_session = None
+            self.state.bulk_display_status = "missing_prepared_video"
+            return None
+        existing = self.state.bulk_focal_display_session
+        package_dir = Path(self.state.package_dir).expanduser().resolve()
+        expected_sha = (
+            str(session.inspection.source.source_video.sha256)
+            if session.inspection.source.source_video.sha256
+            else None
+        )
+        if existing is not None:
+            # Keep the open package pose pin for the current source identity.
+            self.state.bulk_display_status = existing.pin.reason
+            return existing
+        try:
+            sample = video.read_frame(0)
+            probe_h = int(sample.image_bgr.shape[0])
+            probe_w = int(sample.image_bgr.shape[1])
+            focal_session = open_bulk_focal_display_session(
+                package_dir,
+                frame_width=probe_w,
+                frame_height=probe_h,
+                expected_prepared_video_sha256=expected_sha,
+            )
+        except (InspectionError, BehavioralReviewError, OSError, ValueError) as exc:
+            self.state.bulk_focal_display_session = None
+            self.state.bulk_display_status = f"pose_session_unavailable:{exc}"
+            return None
+        self.state.bulk_focal_display_session = focal_session
+        self.state.bulk_display_status = focal_session.pin.reason
+        return focal_session
+
+    def _compose_bulk_preview_frames(
+        self, frames: Sequence[GalleryPreviewFrame]
+    ) -> list[GalleryPreviewFrame]:
+        """Apply task-specific crop/focal composition to raw decoded frames.
+
+        Raw frames remain in the scheduler LRU. Composition is presentation-only
+        and includes task focal identity so opposite directions cannot reuse the
+        wrong marker. Display-mode changes bump the scheduler token so stale
+        in-flight frames are rejected before this path.
+        """
+
+        presentation = self.state.bulk_presentation
+        if presentation is None:
+            return list(frames)
+        bindings = {b.card_id: b for b in presentation.bindings}
+        cards = {}
+        if presentation.gallery_index is not None:
+            cards = {c.card_id: c for c in presentation.gallery_index.cards}
+        policy = self.bulk_display_policy()
+        focal_session = self.state.bulk_focal_display_session
+        if focal_session is None and (
+            policy.show_focal_indicator
+            or policy.viewing_mode != BULK_VIEW_MODE_FULL_ARENA
+        ):
+            focal_session = self._ensure_bulk_focal_display_session()
+        out: list[GalleryPreviewFrame] = []
+        for frame in frames:
+            if frame.skipped_plateau or frame.image_bgr is None or not frame.ok:
+                out.append(frame)
+                continue
+            binding = bindings.get(frame.request.card_id)
+            card = cards.get(frame.request.card_id)
+            if binding is None or card is None:
+                out.append(frame)
+                continue
+            plan = card.preview_plan
+            try:
+                composed = compose_raw_or_passthrough(
+                    frame.image_bgr,
+                    session=focal_session,
+                    prepared_frame_idx=int(frame.request.prepared_frame_idx),
+                    focal_id=int(binding.task.focal_id),
+                    partner_id=int(binding.task.partner_id),
+                    task_id_encoded=str(binding.task_id_encoded),
+                    prepared_lo=int(plan.first_visible_prepared_frame_idx),
+                    prepared_hi=int(plan.last_visible_prepared_frame_idx),
+                    policy=policy,
+                )
+            except Exception as exc:  # noqa: BLE001 - never block review on viz
+                out.append(
+                    replace(
+                        frame,
+                        error=f"composition_failed:{exc}",
+                        image_bgr=frame.image_bgr,
+                    )
+                )
+                continue
+            out.append(replace(frame, image_bgr=composed.image_bgr))
+        return out
+
     def _clear_bulk_gallery_state(self) -> None:
         self.discard_bulk_decision_store()
         self.state.bulk_inventory = None
@@ -3333,6 +3491,8 @@ class BehavioralReviewController:
         self.state.bulk_outcome_message = None
         self.state.bulk_outcome_kind = None
         self.state.bulk_operation_busy = False
+        self.state.bulk_focal_display_session = None
+        self.state.bulk_display_status = None
         self._bulk_pending_reconcile = False
 
     def _close_gallery_scheduler(self) -> None:

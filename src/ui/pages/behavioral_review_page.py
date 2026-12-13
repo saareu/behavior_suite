@@ -44,6 +44,8 @@ from behavioral_review import (
     BULK_PRESENTATION_FILTER_CONFLICTING,
     BULK_PRESENTATION_FILTER_MARKED,
     BULK_PRESENTATION_FILTER_RETAINED,
+    BULK_VIEW_MODE_FOCUSED_CROP,
+    BULK_VIEW_MODE_FULL_ARENA,
     CHANNEL_CONTACT,
     CHANNEL_EXCLUSIVE,
     CHANNEL_SIDE_BY_SIDE,
@@ -660,6 +662,26 @@ class BehavioralReviewPage(QWidget):
         self.bulk_presentation_filter_combo.currentIndexChanged.connect(
             self._bulk_presentation_filter_changed
         )
+        self.bulk_viewing_mode_combo = QComboBox()
+        self.bulk_viewing_mode_combo.addItem("Full arena", BULK_VIEW_MODE_FULL_ARENA)
+        self.bulk_viewing_mode_combo.addItem(
+            "Focused crop", BULK_VIEW_MODE_FOCUSED_CROP
+        )
+        self.bulk_viewing_mode_combo.setToolTip(
+            "Presentation-only viewing mode. Does not change task identity or science."
+        )
+        self.bulk_viewing_mode_combo.currentIndexChanged.connect(
+            self._bulk_viewing_mode_changed
+        )
+        self.bulk_focal_indicator_check = QCheckBox("Show focal")
+        self.bulk_focal_indicator_check.setChecked(True)
+        self.bulk_focal_indicator_check.setToolTip(
+            "Independent focal identity halo. Uses lineage-compatible pose when "
+            "available; never invents a marker."
+        )
+        self.bulk_focal_indicator_check.toggled.connect(
+            self._bulk_focal_indicator_toggled
+        )
         bulk_controls.addWidget(QLabel("Behavior"))
         bulk_controls.addWidget(self.bulk_behavior_combo)
         bulk_controls.addWidget(self.bulk_task_count_label)
@@ -671,6 +693,9 @@ class BehavioralReviewPage(QWidget):
         bulk_controls.addWidget(self.bulk_presentation_filter_combo)
         bulk_controls.addWidget(QLabel("Columns"))
         bulk_controls.addWidget(self.bulk_density_spin)
+        bulk_controls.addWidget(QLabel("View"))
+        bulk_controls.addWidget(self.bulk_viewing_mode_combo)
+        bulk_controls.addWidget(self.bulk_focal_indicator_check)
         bulk_controls.addStretch(1)
         bulk_playback = QHBoxLayout()
         self.bulk_autoplay_radio = QRadioButton("Autoplay visible")
@@ -2376,6 +2401,8 @@ class BehavioralReviewPage(QWidget):
             self.bulk_sort_combo,
             self.bulk_density_spin,
             self.bulk_presentation_filter_combo,
+            self.bulk_viewing_mode_combo,
+            self.bulk_focal_indicator_check,
             self.bulk_autoplay_radio,
             self.bulk_hover_radio,
             self.bulk_pause_button,
@@ -2418,6 +2445,14 @@ class BehavioralReviewPage(QWidget):
             )
             if filter_idx >= 0:
                 self.bulk_presentation_filter_combo.setCurrentIndex(filter_idx)
+            view_idx = self.bulk_viewing_mode_combo.findData(
+                str(state.bulk_viewing_mode)
+            )
+            if view_idx >= 0:
+                self.bulk_viewing_mode_combo.setCurrentIndex(view_idx)
+            self.bulk_focal_indicator_check.setChecked(
+                bool(state.bulk_show_focal_indicator)
+            )
             self.bulk_density_spin.setValue(int(state.bulk_columns))
             self.bulk_autoplay_radio.setChecked(
                 state.bulk_playback_mode == BULK_GALLERY_PLAYBACK_AUTOPLAY
@@ -3106,6 +3141,28 @@ class BehavioralReviewPage(QWidget):
             return
         columns = self.controller.set_bulk_columns(int(value))
         self.bulk_gallery_view.set_columns(columns)
+
+    def _bulk_viewing_mode_changed(self, *_args: object) -> None:
+        if self._syncing_widgets:
+            return
+        mode = self.bulk_viewing_mode_combo.currentData()
+        try:
+            self.controller.set_bulk_viewing_mode(
+                str(mode) if mode is not None else BULK_VIEW_MODE_FULL_ARENA
+            )
+        except BehavioralReviewUiError as exc:
+            self.status_message.emit(str(exc))
+            self._sync_bulk_from_state()
+            return
+        if not self.controller.state.bulk_playback_paused:
+            self._start_gallery_previews()
+
+    def _bulk_focal_indicator_toggled(self, checked: bool) -> None:
+        if self._syncing_widgets:
+            return
+        self.controller.set_bulk_show_focal_indicator(bool(checked))
+        if not self.controller.state.bulk_playback_paused:
+            self._start_gallery_previews()
 
     def _bulk_playback_mode_toggled(self, checked: bool) -> None:
         if self._syncing_widgets or not checked:
