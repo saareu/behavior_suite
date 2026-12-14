@@ -35,6 +35,7 @@ from behavioral_review.bulk_apply import (
 from behavioral_review.bulk_decisions import (
     AuthoritativeApprovalEpoch,
     BulkDecisionStore,
+    assert_candidate_approval_events_authoritative,
     build_reapproval_marker_payload,
     extract_authoritative_approval_epochs,
     pins_from_working_draft,
@@ -45,7 +46,6 @@ from behavioral_review.bulk_tasks import (
     is_bulk_reviewable_behavior,
 )
 from behavioral_review.contracts import (
-    BULK_APPROVAL_KIND_REAPPROVAL,
     BULK_APPROVAL_RESIDUAL_REPRESENTATION,
     BULK_RESTORATION_REPRESENTATION,
     BULK_STAGING_MODE_REOPENED,
@@ -537,6 +537,29 @@ def reapprove_bulk_label(
     plan.regeneration_count_estimate = len(plan.newly_remove) + len(plan.restore)
     plan.regeneration_strategy = _session_regeneration_strategy(session)
 
+    try:
+        assert_candidate_approval_events_authoritative(
+            active_events=draft.journal.active_events(),
+            candidate_events=events,
+            inventory=inventory,
+            draft_pins=pins_from_working_draft(draft),
+            expected_epoch_id=plan.epoch_id,
+        )
+    except BulkDecisionError as exc:
+        return _failure_result(
+            behavior_name=label,
+            n_tasks=len(plan.label_tasks),
+            n_rejected=len(plan.rejected),
+            n_retained=len(plan.retained),
+            validation_error=(
+                "Candidate approval group failed semantic authority "
+                f"validation before scientific commit: {exc}"
+            ),
+            timing_ms=plan.timing_ms,
+            regeneration_count_estimate=plan.regeneration_count_estimate,
+            regeneration_strategy=plan.regeneration_strategy,
+        )
+
     t_proj = time.perf_counter()
     try:
         preview_regens = _dry_run_projection(session, events)
@@ -679,32 +702,9 @@ def reapprove_bulk_label(
                 new_epoch = epoch
                 break
         if new_epoch is None:
-            new_epoch = AuthoritativeApprovalEpoch(
-                epoch_id=plan.epoch_id,
-                behavior_name=label,
-                undo_group_id=group_id,
-                marker_event_seq=last_seq,
-                first_event_seq=first_seq,
-                last_event_seq=last_seq,
-                rejected_task_ids=tuple(t.task_id.encode() for t in plan.rejected),
-                retained_task_ids=tuple(t.task_id.encode() for t in plan.retained),
-                parent_package_run_id=draft.parent_package_run_id,
-                review_run_id=draft.review_run_id,
-                approval_kind=BULK_APPROVAL_KIND_REAPPROVAL,
-                prior_epoch_id=plan.prior_epoch.epoch_id,
-                newly_removed_task_ids=tuple(
-                    t.task_id.encode() for t in plan.newly_remove
-                ),
-                restored_task_ids=tuple(t.task_id.encode() for t in plan.restore),
-                unchanged_rejected_task_ids=tuple(
-                    t.task_id.encode() for t in plan.unchanged_rejected
-                ),
-                unchanged_retained_task_ids=tuple(
-                    t.task_id.encode() for t in plan.unchanged_retained
-                ),
-                newly_accepted_task_ids=tuple(
-                    t.task_id.encode() for t in plan.need_accept
-                ),
+            raise BulkDecisionError(
+                f"Committed reapproval epoch {plan.epoch_id!r} failed "
+                "post-commit authority extraction."
             )
         store.finalize_after_committed_approval(
             behavior_name=label,
@@ -1212,7 +1212,8 @@ def _validate_and_plan_reapproval(
         if tid in restore_ids:
             need_accept.append(task)
             continue
-        # Previously retained: keep existing acceptance when still valid.
+        # Previously retained: one carried-forward evidence record per task.
+        # Conflict scan already verified classification; do not also append there.
         if _existing_bulk_acceptance_valid(
             active_events=active,
             task=task,
@@ -1228,6 +1229,14 @@ def _validate_and_plan_reapproval(
                 }
             )
             continue
+        plan.carried_forward_evidence.append(
+            {
+                "task_id": tid,
+                "decision": "retained",
+                "evidence_kind": "unchanged_classification_valid",
+                "prior_epoch_id": prior.epoch_id,
+            }
+        )
         need_accept.append(task)
 
     plan.need_accept = tuple(need_accept)
@@ -1489,15 +1498,9 @@ def _scan_reapproval_conflicts(
                     )
                 )
                 continue
-            if carried_out is not None:
-                carried_out.append(
-                    {
-                        "task_id": tid,
-                        "decision": "retained",
-                        "evidence_kind": "unchanged_classification_valid",
-                        "prior_epoch_id": prior_epoch.epoch_id,
-                    }
-                )
+            # Retained carried-forward evidence is recorded later in planning once
+            # prior-acceptance validity selects the correct evidence_kind. Emitting
+            # classification evidence here duplicated task identities (defect D1).
     return conflicts
 
 

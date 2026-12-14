@@ -1,6 +1,6 @@
 # Subsystem 10 — Bulk Behavioral Review MVP
 
-**Status:** Increment 1A **architecturally accepted**. Increment 1B **architecturally accepted**. Increment 1C **architecturally accepted**. Increment 1D **architecturally accepted**. Increment 1E **architecturally accepted**. Increments **1A–1E complete**. **Sprint 1 — Bulk Review Core — complete** (headless Core acceptance only). **Sprint 2 — Animated Label Gallery — architecturally accepted and complete** (read-only presentation-only GUI). **Sprint 3 — Interactive Bulk Review — architecturally accepted and complete** after integration (interactive marking/approval/async GUI wiring). **Sprint 4 — Focal Identity & Crop — architecturally accepted and complete after successful integration** (presentation-only; Case B/G crop-safety corrections included). Entire Bulk Review MVP remains **incomplete**. Do **not** mark the entire Bulk Review MVP or S10 complete. Do **not** begin Sprint 5 from this closure.
+**Status:** Increment 1A **architecturally accepted**. Increment 1B **architecturally accepted**. Increment 1C **architecturally accepted**. Increment 1D **architecturally accepted**. Increment 1E **architecturally accepted**. Increments **1A–1E complete**. **Sprint 1 — Bulk Review Core — complete** (headless Core acceptance only). **Sprint 2 — Animated Label Gallery — architecturally accepted and complete** (read-only presentation-only GUI). **Sprint 3 — Interactive Bulk Review — architecturally accepted and complete** after integration (interactive marking/approval/async GUI wiring). **Sprint 4 — Focal Identity & Crop — architecturally accepted and complete after successful integration** (presentation-only; Case B/G crop-safety corrections included). **Sprint 5D.1 — D1 reapproval authority correction — accepted and integrated**. **Sprint 5B — automated laboratory acceptance — complete / accepted** (API laboratory validation). **Sprint 5C — human GUI acceptance — next; not started**. Entire Bulk Review MVP remains **incomplete**. Do **not** mark the entire Bulk Review MVP or S10 complete. Do **not** begin Sprint 5C from this closure alone.
 
 **Architectural acceptance (Increment 1E):** accepted against start baseline `b12517f4aa00c33fe7bf1b092fd8e3286d51269b`.
 
@@ -10,7 +10,9 @@
 
 **Sprint 4 start baseline:** `e2f79d224623bc00be0882c5b2059a86291dcecf` (Sprint 3 closure on integrated main). Sprint 4 is **architecturally accepted and complete after successful integration**.
 
-**Date:** 2026-12-10  
+**Sprint 5D.1 / 5B integration baseline:** `ecf1a2e3b77aa549b15fe8c8b6299ada08ff79ab`. Acceptance record: [`../roadmap/bulk_review_sprint5b_5d1_acceptance.md`](../roadmap/bulk_review_sprint5b_5d1_acceptance.md).
+
+**Date:** 2026-12-14  
 **Baseline (1E start):** `b12517f4aa00c33fe7bf1b092fd8e3286d51269b` (integrated 1D on remote main)  
 **Scope (1E):** Profile sequential reference; scoped batch regeneration for consecutive bulk removal/restoration exclusive writes; paired sequential↔optimized equivalence; measured performance evidence; headless Core acceptance scenario; retain all 1A–1D safety/authority contracts.  
 **Non-scope (1E / Sprint 1 closure):** Animated Label Gallery (Sprint 2); Interactive Bulk Review UI (Sprint 3); Focal Identity/Crop (Sprint 4); laboratory MVP acceptance (Sprint 5); global replay redesign; new journal/artifact formats; new locking; Force Override; ownership re-bind; multi-session review; Product Quality Sprint 4; S8/S9 mutation.
@@ -113,7 +115,7 @@ Bulk workspace:
 
 **Sprint 1 — Bulk Review Core — complete** (Increments 1A–1E). This is headless Core acceptance, not GUI or laboratory acceptance. **Sprint 2 — Animated Label Gallery — architecturally accepted and complete** (read-only presentation only). **Sprint 3 — Interactive Bulk Review — architecturally accepted and complete** after integration (interactive marking/approval/async GUI wiring; not laboratory MVP acceptance).
 
-Do **not** mark the entire Bulk Review MVP complete. **Sprint 4 — Focal Identity & Crop** is **architecturally accepted and complete** after integration (see §12D). **Sprint 5 — Laboratory MVP Acceptance** is the next planned sprint and is **not started**. Do **not** begin Sprint 5 from this note.
+Do **not** mark the entire Bulk Review MVP complete. **Sprint 4 — Focal Identity & Crop** is **architecturally accepted and complete** after integration (see §12D). **Sprint 5B** automated laboratory API acceptance is **complete** (see §12E); **Sprint 5C** human GUI acceptance is next and **not started**.
 
 ---
 
@@ -874,7 +876,8 @@ playback included). Do **not** mark the entire Bulk Review MVP complete.
 **Sprint 3 — Interactive Bulk Review** is separately **architecturally
 accepted and complete** after integration (see §12C). **Sprint 4 — Focal
 Identity & Crop** is separately **architecturally accepted and complete** after
-integration (see §12D). **Sprint 5** is next planned and **not started**.
+integration (see §12D). Later Sprint **5B** laboratory API acceptance is
+recorded in §12E; Sprint **5C** human GUI acceptance remains outstanding.
 
 ### Sprint 2 verification evidence (retained)
 
@@ -918,7 +921,7 @@ acceptance tests):
 - No eligible laboratory acceptance.
 - No NAS performance validation.
 - Visible desktop inspection remains a future integration / usability check;
-  final laboratory acceptance remains **Sprint 5**.
+  final human GUI laboratory acceptance remains **Sprint 5C** (see §12E).
 
 ---
 
@@ -929,8 +932,9 @@ sprint wires Sprint 1 Core bulk semantics into the existing S10 page and
 `BehavioralReviewController`. It does **not** mark the entire Bulk Review MVP
 complete and does **not** constitute laboratory acceptance. **Sprint 4 — Focal
 Identity & Crop** is separately **architecturally accepted and complete** after
-integration (see §12D). **Sprint 5 — Laboratory MVP Acceptance** is the next
-planned sprint and is **not started**. **Do not begin Sprint 5** from this note.
+integration (see §12D). Later Sprint **5B** laboratory API acceptance is
+recorded in §12E; Sprint **5C** human GUI acceptance remains **not started**.
+**Do not begin Sprint 5C** from this historical Sprint 3 note alone.
 
 **Sprint 3 start baseline:** `407aa599f6f0a3a7190231fb881084163ec4d9d4` (Sprint 2
 closure on integrated main).
@@ -1124,11 +1128,15 @@ Explicit limitations (binding; **not** already verified as laboratory acceptance
 - Publication warning behavior is verified. Published-artifact evidence through
   the complete GUI workflow remains incompletely reported.
 
-### Deferred Sprint 5
+### Deferred Sprint 5 (status as of Sprint 5B integration)
 
-- **Sprint 5 — Bulk Review laboratory MVP acceptance:** not started. Sprint 5
-  obligations established during Sprint 3 closure remain binding (see §12C) and
-  are extended by Sprint 4 crop-mode measurement obligations (see §12D).
+- **Sprint 5B — automated laboratory API acceptance:** **complete / accepted**
+  on genuine Session E (`results_package__20261029T182538`) after the Sprint
+  5D.1 D1 correction (see §12E).
+- **Sprint 5C — human GUI acceptance:** **next; not started**. Visible desktop
+  obligations from Sprint 3/4 closures remain binding and are not satisfied by
+  Sprint 5B API evidence alone.
+- Entire Bulk Review MVP remains **incomplete**.
 
 ---
 
@@ -1137,9 +1145,10 @@ Explicit limitations (binding; **not** already verified as laboratory acceptance
 **Start baseline:** `e2f79d224623bc00be0882c5b2059a86291dcecf`  
 **Status:** **Architecturally accepted and complete after successful integration**.
 Presentation/media increment only (Case B + Case G crop-safety corrections
-included). Do **not** begin Sprint 5 from this closure. Do **not** mark the
-entire Bulk Review MVP complete. Do **not** relax the accepted crop-safety
-policy without separate evidence and approval.
+included). Do **not** begin Sprint 5C from this historical Sprint 4 closure
+alone. Do **not** mark the entire Bulk Review MVP complete. Do **not** relax
+the accepted crop-safety policy without separate evidence and approval.
+Later Sprint 5B/5D.1 acceptance is recorded in §12E.
 
 ### Selected pose source and lineage
 
@@ -1365,10 +1374,10 @@ events. Crop/focal highlighting do not require a writable draft.
 **Architecturally accepted and complete after successful integration** against
 baseline `e2f79d2…`. Case B and Case G crop-safety corrections are included
 (complete padded-interval dual localization + supported A–P body-extent
-predicate; see above). Do **not** begin Sprint 5 coding from this closure. Do
-**not** mark the entire Bulk Review MVP complete. Preserve all Sprint 5
-laboratory acceptance obligations, including the crop-mode measurement
-obligations listed below.
+predicate; see above). Do **not** begin Sprint 5C from this historical Sprint 4
+closure alone. Do **not** mark the entire Bulk Review MVP complete. Sprint 5B
+crop-mode measurement obligations are recorded under §12E; Sprint 5C human GUI
+obligations remain.
 
 ### Sprint 4 final verification evidence (retained)
 
@@ -1476,34 +1485,27 @@ active filters; genuine ownership-conflict attempt and Detailed Review
 navigation; asynchronous success/failure/recovery cases; GUI Undo/Redo
 reconciliation.
 
-### Sprint 5 acceptance obligations (explicit; not yet verified)
+### Sprint 5 acceptance obligations
 
-**Sprint 5 — Laboratory MVP Acceptance** is the next planned sprint and is
-**not started**. Carry the following into Sprint 5. Do **not** mark these as
-already verified:
+**Sprint 5B automated laboratory API acceptance** is **complete / accepted**
+(see §12E). The following remain **Sprint 5C human GUI** obligations and are
+**not** verified by Sprint 5B alone:
 
-1. Execute the complete user-facing workflow on a genuinely eligible disposable
-   laboratory source.
-2. Verify actual visible desktop interaction and playback.
-3. Exercise draft creation, close/reopen, marking, approval, reopen/reapprove,
-   conflict resolution, Undo/Redo and publication.
-4. Inspect published scientific artifacts and verify that applied science is
-   included and unapplied pending decisions are excluded.
-5. Assess full-session approval and NAS sidecar persistence performance.
-6. Assess application shutdown and durable recovery behavior in the intended
-   laboratory environment.
-7. Measure focused-crop availability by session and behavior under the accepted
-   crop-safety policy.
-8. Record the distribution of crop fallback reasons (including all exact reason
-   strings produced by presentation composition).
-9. Measure the frequency of `insufficient_body_extent` specifically.
-10. Assess practical usefulness of full-arena and focused-crop modes on real
-    laboratory sessions (presentation usefulness only; not science authority).
-11. Measure actual pose-enabled playback responsiveness on laboratory sessions
-    (scheduler bounds remain 4 concurrent / 16 queued / 32 LRU raw frames).
+1. Verify actual visible desktop interaction and playback on a genuinely
+   eligible disposable laboratory source.
+2. Exercise the complete user-facing GUI workflow: draft creation, close/reopen,
+   marking, approval, reopen/reapprove, conflict presentation/navigation,
+   Undo/Redo, and publication confirmation dialog.
+3. Assess practical usefulness of full-arena and focused-crop modes on real
+   laboratory sessions (presentation usefulness only; crop census already
+   recorded under Sprint 5B).
+4. Measure actual pose-enabled GUI playback responsiveness on laboratory
+   sessions (API wall-clock timings do not establish GUI responsiveness).
+5. Assess application shutdown behavior in the intended laboratory GUI
+   environment.
 
 Do **not** relax the accepted crop-safety policy without separate evidence and
-approval.
+approval. Do **not** mark the entire Bulk Review MVP complete.
 
 ### Sprint 3 acceptance status
 
@@ -1511,9 +1513,73 @@ approval.
 `407aa599…`. Final verification evidence is recorded above and in
 `tests/ui/test_bulk_review_sprint3_async.py`. Do **not** mark the entire Bulk
 Review MVP complete. **Sprint 4 — Focal Identity & Crop** is **architecturally
-accepted and complete** after integration (see §12D). **Sprint 5 — Laboratory
-MVP Acceptance** is next planned and **not started**. Do **not** begin Sprint 5
-from this note.
+accepted and complete** after integration (see §12D). **Sprint 5B** laboratory
+API acceptance is complete (see §12E); **Sprint 5C** human GUI acceptance is
+next and **not started**.
+
+---
+
+## 12E. Sprint 5D.1 correction + Sprint 5B laboratory acceptance
+
+**Integration baseline:** `ecf1a2e3b77aa549b15fe8c8b6299ada08ff79ab`  
+**Status:** Sprint **5D.1** D1 correction **accepted and integrated**. Sprint
+**5B** automated laboratory acceptance **complete / accepted**. Sprint **5C**
+human GUI acceptance **not started**. Entire Bulk Review MVP remains
+**incomplete**.
+
+Authoritative acceptance record:
+[`../roadmap/bulk_review_sprint5b_5d1_acceptance.md`](../roadmap/bulk_review_sprint5b_5d1_acceptance.md)
+(compact summary:
+[`../roadmap/_bulk_review_sprint5b_5d1_acceptance_summary.json`](../roadmap/_bulk_review_sprint5b_5d1_acceptance_summary.json)).
+
+### D1 correction retained contracts
+
+- Exactly one carried-forward evidence record per applicable task.
+- Existing evidence and restoration ownership semantics.
+- Strict semantic authority extraction.
+- Pre-commit candidate approval-group authority validation for approve and
+  reapprove.
+- Truthful handling of post-commit authority failures (no fabricated reapproval
+  epoch when extraction misses the committed marker).
+- Existing journal and durable cursor atomicity.
+- Existing WriterLock and source eligibility contracts.
+- Existing pending decision and reconciliation semantics.
+- No marker-format migration or historical journal rewriting.
+- No scientific changes outside the D1 correction.
+
+### Genuine Session E laboratory evidence (`results_package__20261029T182538`)
+
+- 538 immutable reviewable tasks; seven exclusive behavior labels.
+- Genuine production eligibility; accepted S3 lineage; unchanged source digest.
+- Complete crop census: 13/538 eligible; fallbacks
+  `insufficient_body_extent` 404, `insufficient_reliable_evidence` 121.
+- Mid-interval focal marker availability: 532/538.
+- Corrected reapproval 106/106 unique evidence; post-conflict reapproval
+  107/107 unique evidence; NAS reapproval 106/106 unique evidence.
+- Whole-label conflict blocking without partial mutation; safe conflict
+  resolution; Undo/Redo, reconciliation, and actual draft reopen verified.
+- Unrelated scientific work preserved; published-artifact verification with
+  applied science included and unapplied intent excluded; research-discovery
+  isolation verified.
+
+### Explicit distinctions and limitations
+
+- Laboratory **API** acceptance ≠ human **GUI** acceptance.
+- API timings (~13.0 s local reapproval; ~27.3 s post-conflict; ~0.1 s blocked
+  conflict validation; ~13.5 s NAS reapproval) do not establish GUI
+  responsiveness. No pre-D1 laboratory reapproval timing was recorded.
+- NAS validation used an isolated single-host review-write context, not an
+  entirely NAS-resident scientific session.
+- Crop availability is low on Session E; accepted crop policy unchanged.
+- Alternate review-root GUI lifecycle remains unsupported.
+- Historical malformed draft tip retained as defect evidence; supported Undo
+  recovery demonstrated on a disposable copy only — malformed active tips are
+  not claimed safe or auto-repaired.
+- Sprint 3 async original run (`......F...` then Fatal Python error: Aborted;
+  exit 4294967295; no preserved assertion failure) is **not** characterized as
+  successful; clean rerun 13 passed / exit 0; root cause not established.
+- Windows atomic-replace, timestamp-boundary, and native Qt shutdown
+  disclosures remain in force.
 
 ---
 
@@ -1543,17 +1609,18 @@ NAS performance at this closure.
 
 ### Existing validation limitations
 
-- No eligible end-to-end laboratory validation for bulk review.
-- No measured NAS / shared-filesystem performance.
+- Sprint 5B automated laboratory **API** acceptance is complete on Session E
+  (§12E); Sprint 5C human **GUI** acceptance remains outstanding.
+- NAS review-write-path reapproval was measured in an isolated single-host
+  context; an entirely NAS-resident scientific session was not claimed.
 - Sprint 2 provides read-only Bulk GUI + shared-scheduler playback;
   Sprint 3 interactive bulk decision wiring is complete (§12C); Sprint 4
-  focal identity / fixed crop is complete (§12D). Visible desktop /
-  laboratory acceptance (Sprint 5) remains deferred.
-- Synthetic fixture sizes remain much smaller than full laboratory sessions.
+  focal identity / fixed crop is complete (§12D).
+- Synthetic fixture sizes remain much smaller than full laboratory sessions
+  for unit/regression coverage (Session E laboratory evidence is separate).
 - Callers must discard/reopen `BulkDecisionStore` after WriterLock release/reacquire; stale instances remain bound to the prior authorizing `holder_id`.
 - Sprint 3 controller wiring invokes `reconcile_bulk_decisions_after_cursor_move`
-  after relevant cursor moves (see §12C); laboratory-scale validation remains
-  deferred.
+  after relevant cursor moves (see §12C).
 
 ### Sprint 1 Core completion record
 
@@ -1574,8 +1641,8 @@ Completed Bulk Review Core provides:
 - Scoped equivalent batch regeneration
 - Existing publication compatibility
 
-**Not complete:** entire Bulk Review MVP; laboratory MVP acceptance (Sprint 5;
-see §12C/§12D acceptance obligations); Product Quality Sprint 4.
+**Not complete:** entire Bulk Review MVP; human GUI laboratory acceptance
+(Sprint 5C; see §12E); Product Quality Sprint 4.
 
 **Sprint 2 complete separately:** animated read-only label gallery with
 accepted shared-scheduler elapsed-time playback (see §12B).
@@ -1586,6 +1653,10 @@ GUI wiring (see §12C).
 **Sprint 4 complete separately:** presentation-only focal identity indication
 and conservative fixed focused crop, including accepted Case B/G corrections
 (see §12D).
+
+**Sprint 5D.1 + 5B complete separately:** D1 reapproval authority correction
+and automated Session E laboratory API acceptance (see §12E). Sprint 5C human
+GUI acceptance remains next and not started.
 
 ---
 

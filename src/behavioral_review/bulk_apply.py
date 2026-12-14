@@ -25,6 +25,7 @@ from behavioral_review.apply import (
 from behavioral_review.bulk_decisions import (
     AuthoritativeApprovalEpoch,
     BulkDecisionStore,
+    assert_candidate_approval_events_authoritative,
     build_proposed_approval_marker_payload,
     derive_scientific_approval,
     extract_authoritative_approval_epochs,
@@ -233,6 +234,29 @@ def approve_bulk_label(
     plan.timing_ms["compile_ms"] = (time.perf_counter() - t_compile) * 1000.0
     plan.regeneration_count_estimate = len(plan.rejected)
     plan.regeneration_strategy = _session_regeneration_strategy(session)
+
+    try:
+        assert_candidate_approval_events_authoritative(
+            active_events=draft.journal.active_events(),
+            candidate_events=events,
+            inventory=inventory,
+            draft_pins=pins_from_working_draft(draft),
+            expected_epoch_id=plan.epoch_id,
+        )
+    except BulkDecisionError as exc:
+        return _failure_result(
+            behavior_name=label,
+            n_tasks=len(plan.label_tasks),
+            n_rejected=len(plan.rejected),
+            n_retained=len(plan.retained),
+            validation_error=(
+                "Candidate approval group failed semantic authority "
+                f"validation before scientific commit: {exc}"
+            ),
+            timing_ms=plan.timing_ms,
+            regeneration_count_estimate=plan.regeneration_count_estimate,
+            regeneration_strategy=plan.regeneration_strategy,
+        )
 
     t_proj = time.perf_counter()
     try:

@@ -1065,6 +1065,78 @@ def extract_authoritative_approval_epochs(
     return tuple(active_epochs)
 
 
+def assert_candidate_approval_events_authoritative(
+    *,
+    active_events: Sequence[CorrectionEvent],
+    candidate_events: Sequence[CorrectionEvent],
+    inventory: BulkTaskInventory,
+    draft_pins: BulkDecisionPins | None,
+    expected_epoch_id: str,
+) -> AuthoritativeApprovalEpoch:
+    """Validate a prepared approval/reapproval group before scientific commit.
+
+    Combines the active journal prefix with candidate events and runs the same
+    semantic authority contract used by ``extract_authoritative_approval_epochs``.
+    Raises ``BulkDecisionError`` when the candidate marker is malformed or not
+    authoritative — callers must fail closed without appending to the journal.
+    """
+
+    if not candidate_events:
+        raise BulkDecisionError("Candidate approval group is empty.")
+    markers = [e for e in candidate_events if e.op == OP_BULK_LABEL_APPROVAL]
+    if len(markers) != 1:
+        raise BulkDecisionError(
+            "Candidate approval group must contain exactly one approval marker."
+        )
+    marker = markers[-1]
+    if int(marker.event_seq) != int(candidate_events[-1].event_seq):
+        raise BulkDecisionError(
+            "Candidate approval group must end with the approval marker."
+        )
+    combined = [*active_events, *candidate_events]
+    by_seq = {int(e.event_seq): e for e in combined}
+    epoch = _epoch_from_marker_event(marker)
+    if epoch.epoch_id != str(expected_epoch_id):
+        raise BulkDecisionError(
+            f"Candidate approval epoch_id={epoch.epoch_id!r} does not match "
+            f"expected {expected_epoch_id!r}."
+        )
+    _assert_approval_group_complete(epoch, by_seq)
+    prior_epoch = None
+    if epoch.approval_kind == BULK_APPROVAL_KIND_REAPPROVAL:
+        prefix_events = [
+            e for e in combined if int(e.event_seq) < int(epoch.first_event_seq)
+        ]
+        prefix_cursor = int(epoch.first_event_seq) - 1
+        prefix_epochs = extract_authoritative_approval_epochs(
+            prefix_events,
+            inventory=inventory,
+            draft_pins=draft_pins,
+            cursor_event_seq=prefix_cursor if prefix_cursor >= 0 else 0,
+            superseded_event_seqs=(),
+        )
+        validated_by_id = {e.epoch_id: e for e in prefix_epochs}
+        latest_validated_by_label: dict[str, AuthoritativeApprovalEpoch] = {}
+        for prior in prefix_epochs:
+            latest_validated_by_label[prior.behavior_name] = prior
+        prior_epoch = _resolve_validated_predecessor_epoch(
+            epoch,
+            validated_by_id=validated_by_id,
+            latest_validated_by_label=latest_validated_by_label,
+        )
+    assert_approval_group_semantics(
+        epoch,
+        by_seq,
+        inventory=inventory,
+        draft_pins=draft_pins,
+        cursor_event_seq=int(epoch.last_event_seq),
+        superseded_event_seqs=(),
+        prior_epoch=prior_epoch,
+        require_resolved_predecessor=True,
+    )
+    return epoch
+
+
 def _assert_approval_group_complete(
     epoch: AuthoritativeApprovalEpoch,
     by_seq: Mapping[int, CorrectionEvent],

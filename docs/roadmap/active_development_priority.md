@@ -1,9 +1,9 @@
 # Active Development Priority
 
-**Date:** 2026-12-13  
-**Integration baseline:** Sprint 4 Focal Identity & Crop closure on `origin/main`
-(post-`e2f79d224623bc00be0882c5b2059a86291dcecf` Sprint 3 baseline; Sprint 4
-architecturally accepted and complete after successful integration).  
+**Date:** 2026-12-14  
+**Integration baseline:** Sprint 5D.1 D1 correction + Sprint 5B automated
+laboratory acceptance integrated on `origin/main` from baseline
+`ecf1a2e3b77aa549b15fe8c8b6299ada08ff79ab`.  
   (PQ Sprints 4–5 remain deferred)
 
 ---
@@ -24,8 +24,10 @@ architecturally accepted and complete after successful integration).
 | Sprint 2 — Animated Label Gallery | **Architecturally accepted and complete** (read-only workspace; shared scheduler stall correction + elapsed-time playback) |
 | Sprint 3 — Interactive Bulk Review | **Architecturally accepted and complete after integration** (durable marking, async approval, draft/WriterLock lifecycle) |
 | Sprint 4 — Focal Identity & Crop | **Architecturally accepted and complete after successful integration** (presentation-only; Case B/G crop-safety corrections included) |
-| Sprint 5 — Laboratory MVP Acceptance | **Next planned; not started** |
-| Entire Bulk Review MVP / S10 gallery lab acceptance | Incomplete (Sprint 5 laboratory obligations remain) |
+| Sprint 5D.1 — D1 reapproval authority correction | **Accepted and integrated** |
+| Sprint 5B — Automated laboratory acceptance | **Complete / accepted** (API laboratory validation on Session E) |
+| Sprint 5C — Human GUI acceptance | **Next planned; not started** |
+| Entire Bulk Review MVP / S10 gallery lab acceptance | Incomplete (Sprint 5C human GUI obligations remain) |
 
 ---
 
@@ -42,28 +44,18 @@ Addendum). Binding MVP spec:
 - [`../subsystem_10/bulk_review_mvp.md`](../subsystem_10/bulk_review_mvp.md)
 - Reviewed residual extension in [`../subsystem_10/implementation_contract.md`](../subsystem_10/implementation_contract.md)
 
-Sprint 1 — Bulk Review Core — is complete. Sprint 2 — Animated Label Gallery —
-is **architecturally accepted and complete** after integration against baseline
-`2fbac5fd…` (read-only Bulk Review workspace; shared `GalleryPreviewScheduler`
-stall correction; elapsed-time playback via prepared-video FPS).
+Sprints 1–4 are complete. **Sprint 5D.1** (reapproval carried-forward /
+authority correction) and **Sprint 5B** (automated laboratory API acceptance on
+genuine Session E package `results_package__20261029T182538`) are **accepted
+and integrated**. See
+[`bulk_review_sprint5b_5d1_acceptance.md`](bulk_review_sprint5b_5d1_acceptance.md).
 
-**Sprint 3 — Interactive Bulk Review** is **architecturally accepted and
-complete after integration** against baseline `407aa599…` (controller + page
-wiring for durable marking, whole-label approve/reopen/reapprove,
-reconciliation, async `GuiTaskRunner` serialization, and publish warnings; see
-`bulk_review_mvp.md` §12C).
-
-**Sprint 4 — Focal Identity & Crop** is **architecturally accepted and complete
-after successful integration** against baseline `e2f79d2…`, including authorized
-conservative Case B/G crop-safety corrections (complete padded-interval dual
-localization + supported A–P body-extent predicate for focused crop;
-presentation-only; see `bulk_review_mvp.md` §12D).
-
-**Sprint 5 — Laboratory MVP Acceptance** is the **next planned** sprint and is
-**not started**. Do **not** begin Sprint 5 from this note alone. Do **not**
+**Sprint 5C — Human GUI acceptance** is the **next planned** increment and is
+**not started**. Do **not** begin Sprint 5C from this note alone. Do **not**
 begin Product Quality Sprint 4 or 5 from this note. Do **not** mark the entire
 Bulk Review MVP complete. Do **not** relax the accepted Sprint 4 crop-safety
-policy without separate evidence and approval.
+policy without separate evidence and approval. Do **not** implement alternate
+review-root GUI lifecycle support from this note.
 
 Existing S10 / overlay roadmap material remains authoritative for accepted
 prior work:
@@ -71,17 +63,19 @@ prior work:
 - [`post_v011_s10_review_and_visualization.md`](post_v011_s10_review_and_visualization.md)
 - [`post_v011_overlay_architecture.md`](post_v011_overlay_architecture.md)
 - [`product_quality_sprint_3_closure_review.md`](product_quality_sprint_3_closure_review.md)
+- [`bulk_review_sprint5b_5d1_acceptance.md`](bulk_review_sprint5b_5d1_acceptance.md)
 
 ---
 
 ## Explicit non-goals of this checkpoint
 
-- Do not begin Sprint 5 laboratory acceptance from this note.
+- Do not begin Sprint 5C human GUI acceptance from this note.
 - Do not begin Product Quality Sprint 4 or Sprint 5 from this note.
 - Do not create a release tag from this note.
-- Do not mark the entire Bulk Review MVP or S10 complete from Sprint 4
-  integration alone.
+- Do not mark the entire Bulk Review MVP or S10 complete from Sprint 5B
+  laboratory API acceptance alone.
 - Do not modify scientific artifacts or CSV exports as part of this priority
   update.
 - Do not relax the accepted crop-safety policy without separate evidence and
   approval.
+- Do not implement alternate-root GUI support from this note.

@@ -1,0 +1,73 @@
+{
+  "record": "S10 Bulk Review Sprint 5D.1 + Sprint 5B laboratory acceptance",
+  "date": "2026-12-14",
+  "integration_baseline": "ecf1a2e3b77aa549b15fe8c8b6299ada08ff79ab",
+  "package_run_id": "results_package__20261029T182538",
+  "gates": {
+    "sprint_5d1_d1_correction": "accepted",
+    "sprint_5b_automated_laboratory_acceptance": "accepted",
+    "sprint_5c_human_gui_acceptance": "next_not_started",
+    "bulk_review_mvp_complete": false
+  },
+  "session_e": {
+    "n_immutable_reviewable_tasks": 538,
+    "n_exclusive_behavior_labels": 7,
+    "genuine_production_eligibility": true,
+    "accepted_s3_digest_unchanged": "3944c487782866660e1ac8490e32d45525bebf54a3dfab5578d3377b75690830",
+    "crop_eligible": "13/538",
+    "fallback_insufficient_body_extent": 404,
+    "fallback_insufficient_reliable_evidence": 121,
+    "mid_interval_focal_marker_available": "532/538",
+    "corrected_reapproval_carried_forward_unique": "106/106",
+    "post_conflict_reapproval_carried_forward_unique": "107/107",
+    "nas_reapproval_carried_forward_unique": "106/106",
+    "whole_label_conflict_blocking_no_partial_mutation": true,
+    "safe_conflict_resolution": true,
+    "undo_redo_reconcile_draft_reopen": true,
+    "unrelated_science_preserved": true,
+    "published_applied_included_unapplied_excluded": true,
+    "research_discovery_isolation": true
+  },
+  "performance_api_wall_clock_approx_s": {
+    "local_reapproval": 13.0,
+    "post_conflict_reapproval": 27.3,
+    "blocked_conflict_validation": 0.1,
+    "nas_reapproval": 13.5,
+    "pre_d1_laboratory_reapproval_timing_recorded": false,
+    "establishes_gui_responsiveness": false
+  },
+  "limitations": [
+    "API timings do not establish GUI responsiveness",
+    "NAS validation used isolated single-host review-write context, not entirely NAS-resident scientific session",
+    "Crop availability low on Session E; accepted crop policy unchanged",
+    "Alternate review-root GUI lifecycle unsupported",
+    "Historical malformed draft tip retained as defect evidence; not auto-repaired",
+    "Supported Undo recovery demonstrated on disposable copy only"
+  ],
+  "regression": {
+    "pre_fix_d1_deterministic_failure": true,
+    "focused_d1_tests": {"passed": 4, "exit": 0},
+    "core_1a_1e_plus_d1": {"passed": 174, "exit": 0},
+    "publication_qc": {"passed": 13, "exit": 0},
+    "sprint3_async_original": {
+      "output_prefix": "......F...",
+      "observed": "Fatal Python error: Aborted",
+      "exit": 4294967295,
+      "assertion_failure_preserved": false,
+      "characterized_as_successful": false,
+      "root_cause_established": false
+    },
+    "sprint3_async_clean_rerun": {"passed": 13, "exit": 0}
+  },
+  "local_evidence_roots_not_committed": [
+    "_ops_evidence/sprint_5d_d1_correction/",
+    "_ops_evidence/sprint_5b_lab_validation__20261213T163810/",
+    "_ops_evidence/sprint_5b_continuation_after_d1__20261214T145418/"
+  ],
+  "production_files": [
+    "src/behavioral_review/bulk_reopen.py",
+    "src/behavioral_review/bulk_apply.py",
+    "src/behavioral_review/bulk_decisions.py"
+  ],
+  "regression_test": "tests/behavioral_review/test_bulk_review_5d_d1_reapproval_authority.py"
+}
