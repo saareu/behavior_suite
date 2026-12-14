@@ -12,11 +12,30 @@ htmlcov/
 Thumbs.db
 # Local laboratory sessions and generated run artifacts (never part of the suite package).
 /test_cases/
+/_acceptance_runs/
+/_ops_evidence/
 # Local lab-only model copies, smoke drivers, and diagnostic scratch (never package).
 .lab_assets/
 test_runs/
 acceptance_tests/
 bsuite_runs/
+# Local research notebooks / scratch (typo folder kept out of package).
+/nootebooks/
+/plot_feat.py
+# Approach-GT ablation pack (local experiment; default remains models/focal/v1).
+/models/focal/v1_approach_gt/
+/configs/subsystem_07/behavioral_inference_approach_gt.yaml
+/configs/subsystem_08/behavioral_arbitration_approach_gt.yaml
+/scripts/compare_approach_v2_vs_gt.py
+/scripts/run_approach_gt_only_batch.py
+# One-off local overlay / investigation smokes (docs mark these lab-only).
+/scripts/_overlay_c3[2-9]*
+/scripts/_overlay_c37*
+/scripts/_dev_amos_onset_port.py
+/scripts/_hala_ri_fix_9522_exports.py
+/scripts/_investigate_v2_missing_coverage_489*.py
+/scripts/_probe_preview_advance_multi.py
+/scripts/_validate_v2_s3_session_489.py
 # Local S8–S10 probe/audit working trees and one-off harness outputs.
 /tmp_s*/
 /tmp_s9_gui_e_session_probe.py

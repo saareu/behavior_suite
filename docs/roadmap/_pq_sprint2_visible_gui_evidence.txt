@@ -1,0 +1,10 @@
+run=C:\behavior_suite\test_cases\E_full_session_integration\tracking_correction\current_lab_two_mouse_headstage_v1__20260919T181948
+platform=windows
+frame0_displayed=True
+rapid_scrub_final=100 displayed=True
+pending_chrome=''
+step_forward_to=101 displayed=True
+playback_playhead=277 displayed=238
+swap_identities_frame=0 edit_revision=1->2
+undo_edit_revision=3
+cleanup=ok
