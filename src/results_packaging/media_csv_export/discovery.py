@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from overlay.contracts import (
     MEDIA_EXPORT_OVERLAY_JOB_KIND,
@@ -42,6 +43,15 @@ from results_packaging.media_csv_export.contracts import (
     ExportPublicationError,
 )
 from results_packaging.media_csv_export.source import validate_package_for_export
+
+# Historical / modern media+CSV export writers store naive ``created_at`` via
+# ``datetime.now().isoformat(...)`` (local wall clock, no offset). Lab machines
+# that produce these artifacts use Israel Standard Time. For in-memory discovery
+# sorting only, interpret naive stamps as Asia/Jerusalem wall time, then convert
+# to UTC. Do not treat naive stamps as UTC; do not rewrite on-disk metadata.
+# Limitation: jobs authored on a non-Jerusalem local timezone would sort with a
+# systematic offset relative to Z/offset-aware stamps.
+_NAIVE_EXPORT_CREATED_AT_TZ = ZoneInfo("Asia/Jerusalem")
 
 
 @dataclass(frozen=True, slots=True)
@@ -376,13 +386,32 @@ def _infer_kind(name: str) -> str | None:
     return None
 
 
-def _job_sort_key(job: ExportJobSummary) -> tuple[Any, ...]:
-    created = job.created_at or ""
+def _parse_created_at_for_sort(value: str | None) -> datetime:
+    """Normalize export ``created_at`` to an aware UTC datetime for sorting.
+
+    Supports ``Z``, explicit offsets, and naive wall-clock stamps (interpreted
+    under ``_NAIVE_EXPORT_CREATED_AT_TZ``). Missing, empty, and malformed values
+    sort as the earliest possible UTC instant so newest-first ordering remains
+    deterministic when combined with ``export_job_id`` tie-breaking.
+    """
+
+    if value is None:
+        return datetime.min.replace(tzinfo=UTC)
+    text = str(value).strip()
+    if not text:
+        return datetime.min.replace(tzinfo=UTC)
+    normalized = text[:-1] + "+00:00" if text.endswith("Z") else text
     try:
-        ts = datetime.fromisoformat(created)
+        parsed = datetime.fromisoformat(normalized)
     except ValueError:
-        ts = datetime.min
-    return (ts, job.export_job_id)
+        return datetime.min.replace(tzinfo=UTC)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=_NAIVE_EXPORT_CREATED_AT_TZ)
+    return parsed.astimezone(UTC)
+
+
+def _job_sort_key(job: ExportJobSummary) -> tuple[Any, ...]:
+    return (_parse_created_at_for_sort(job.created_at), job.export_job_id)
 
 
 def _as_int(value: Any) -> int | None:
