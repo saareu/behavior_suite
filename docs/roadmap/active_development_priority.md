@@ -1,11 +1,13 @@
 # Active Development Priority
 
 **Date:** 2026-12-15  
-**Integration baseline:** S10 four-workspace layout + Detailed Timeline UX
+**Roadmap baseline:** `85eff9576dbc70558dd0861bc08cf656b30d8c20`  
+**Integration note:** S10 four-workspace layout + Detailed Timeline UX remain
 accepted and integrated from baseline
 `36e7397756d3fbb4e47a76df83b193c3dc445b0e` (on top of prior Sprint 5D.1 + 5B
 integration).  
-  (PQ Sprints 4–5 remain deferred)
+**Active product-quality track:** Product Quality Sprint 4 — Workflow Continuity
+& Resume (architecture accepted; implementation pending).
 
 ---
 
@@ -13,9 +15,14 @@ integration).
 
 | Track | Status |
 | --- | --- |
+| Product Quality Sprint 1 | Complete |
+| Product Quality Sprint 2 | Complete |
 | Product Quality Sprint 3 | Complete and accepted |
-| Product Quality Sprint 4 | Temporarily deferred (not canceled) |
-| Product Quality Sprint 5 | Temporarily deferred (not canceled) |
+| Product Quality Sprint 4 | **Active development priority** — architecture accepted (Phase 0 + amendments); implementation pending |
+| Product Quality Sprint 5 | Planned after Sprint 4 (scope recovered; architecture not finalized) |
+| S10 Bulk Review development detour | Integrated |
+| S10 posture | Field validation and maintenance |
+| S10 remaining functional human acceptance | **Open** |
 | S10 Bulk Review Increment 1A | Architecturally accepted (scientific contract + stable inventory) |
 | S10 Bulk Review Increment 1B | Architecturally accepted (pending decisions + WriterLock ownership) |
 | S10 Bulk Review Increment 1C | Architecturally accepted (first-time Approve Label; D1–D4; Undo/Redo durable-cursor closure) |
@@ -35,49 +42,88 @@ integration).
 
 ## Priority decision
 
-After Product Quality Sprint 3 acceptance, Product Quality Sprints 4 and 5 are
-paused so development can focus on **S10 Bulk Behavioral Review**: efficient
-false-positive review of exclusive automated detections with scientific
-removal on whole-label approval.
+Product Quality Sprints 1–3 are complete. The S10 Bulk Review development
+detour is integrated. S10 is in **field validation and maintenance**; remaining
+functional human GUI acceptance obligations stay explicitly **open**. Do **not**
+mark the entire Bulk Review MVP complete.
 
-Architecture for this track is accepted (Phase 2 report + Final Architecture
-Addendum). Binding MVP spec:
+**Active development priority** is **Product Quality Sprint 4 — Workflow
+Continuity & Resume**:
+
+- Architecture accepted (Phase 0 design + four amendments).
+- Binding roadmap:
+  [`product_quality_sprint_4_workflow_continuity.md`](product_quality_sprint_4_workflow_continuity.md)
+- Implementation pending; stop before Increment A until separately authorized.
+
+**Product Quality Sprint 5** (Discovery cost & UI consistency) is planned after
+Sprint 4. Scope recovered; implementation architecture not finalized:
+
+- [`product_quality_sprint_5_discovery_and_ui_consistency.md`](product_quality_sprint_5_discovery_and_ui_consistency.md)
+
+S10 Bulk Review architecture and acceptance records remain authoritative for
+that track:
 
 - [`../subsystem_10/bulk_review_mvp.md`](../subsystem_10/bulk_review_mvp.md)
 - Reviewed residual extension in [`../subsystem_10/implementation_contract.md`](../subsystem_10/implementation_contract.md)
+- [`bulk_review_sprint5b_5d1_acceptance.md`](bulk_review_sprint5b_5d1_acceptance.md)
+- [`bulk_review_sprint5c_layout_acceptance.md`](bulk_review_sprint5c_layout_acceptance.md)
 
-Sprints 1–4 are complete. **Sprint 5D.1** (reapproval carried-forward /
-authority correction) and **Sprint 5B** (automated laboratory API acceptance on
-genuine Session E package `results_package__20261029T182538`) are **accepted
-and integrated**. See
-[`bulk_review_sprint5b_5d1_acceptance.md`](bulk_review_sprint5b_5d1_acceptance.md).
+Sprints 1–4 of Bulk Review are complete. **Sprint 5D.1** and **Sprint 5B** are
+**accepted and integrated**. **Sprint 5C human layout acceptance** is
+**accepted** by the researcher. Scientific Core is unchanged. Remaining
+Sprint 5C **functional** human GUI workflow obligations are **not verified**.
 
-**Sprint 5C human layout acceptance** (four-workspace layout + Detailed
-Timeline UX refinements) is **accepted** by the researcher. Scientific Core is
-unchanged. See
-[`bulk_review_sprint5c_layout_acceptance.md`](bulk_review_sprint5c_layout_acceptance.md).
-Remaining Sprint 5C **functional** human GUI workflow obligations are **not
-verified**. Do **not** mark Sprint 5C or the entire Bulk Review MVP complete.
-Do **not** begin Product Quality Sprint 4 or 5 from this note. Do **not**
-relax the accepted Sprint 4 crop-safety policy without separate evidence and
-approval. Do **not** implement alternate review-root GUI lifecycle support
-from this note.
+Do **not** relax the accepted Sprint 4 crop-safety policy without separate
+evidence and approval. Do **not** implement alternate review-root GUI lifecycle
+support from this note.
 
-Existing S10 / overlay roadmap material remains authoritative for accepted
-prior work:
+Existing S10 / overlay / Product Quality roadmap material remains authoritative
+for accepted prior work:
 
 - [`post_v011_s10_review_and_visualization.md`](post_v011_s10_review_and_visualization.md)
 - [`post_v011_overlay_architecture.md`](post_v011_overlay_architecture.md)
 - [`product_quality_sprint_3_closure_review.md`](product_quality_sprint_3_closure_review.md)
-- [`bulk_review_sprint5b_5d1_acceptance.md`](bulk_review_sprint5b_5d1_acceptance.md)
-- [`bulk_review_sprint5c_layout_acceptance.md`](bulk_review_sprint5c_layout_acceptance.md)
+- [`d0_workspace_architecture.md`](d0_workspace_architecture.md)
+
+---
+
+## Outstanding scientific / laboratory acceptance obligations
+
+Preserve these open obligations; this priority update does not close them:
+
+1. Remaining Sprint 5C **functional** human GUI workflow tests (draft
+   create/close/reopen, mark, approve, reopen/reapprove, conflict UX, Undo/Redo,
+   publish confirmation).
+2. Practical usefulness of full-arena vs focused-crop on lab sessions.
+3. Pose-enabled GUI playback responsiveness on lab sessions.
+4. Application shutdown in the intended lab GUI environment.
+5. Alternate `review_root` remains API-only; complete GUI lifecycle does not
+   expose it.
+
+---
+
+## Disclosed technical debt (not Product Quality Sprint 4 scope)
+
+| Item | Classification |
+| --- | --- |
+| Native Windows/Qt teardown aborts | Residual harness noise; lab desktop shutdown still unverified |
+| Soft-shutdown / intermittent abort | Accepted limitations / risks after PQ1–3 + S10 async |
+| Atomic replace on Windows/NAS | Demonstrated intermittent I/O flake; not proven scientific corruption |
+| WriterLock multi-host | Accepted single-writer limitation; multi-host redesign deferred |
+| Historical timestamp compatibility | Narrow S9 discovery-sort workaround accepted; not PQ5 scaling |
+| E-session performance | Demonstrated API timings; GUI E-scale responsiveness unverified |
+| Remaining S10 functional human acceptance | Open obligation, not a closed defect |
+
+Do **not** fold these items into Product Quality Sprint 4 Continuity unless a
+separate maintenance authorization says otherwise.
 
 ---
 
 ## Explicit non-goals of this checkpoint
 
 - Do not claim remaining Sprint 5C functional human GUI workflow tests passed.
-- Do not begin Product Quality Sprint 4 or Sprint 5 from this note.
+- Do not begin Product Quality Sprint 4 Increment A from this note alone.
+- Do not begin Product Quality Sprint 5 implementation from this note.
 - Do not create a release tag from this note.
 - Do not mark the entire Bulk Review MVP or S10 complete from layout acceptance
   or Sprint 5B laboratory API acceptance alone.
