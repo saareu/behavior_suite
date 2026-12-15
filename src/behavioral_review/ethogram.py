@@ -394,7 +394,7 @@ class EthogramAccessor:
                 partner_id=partner_i,
                 mouse_a_id=min(focal_i, partner_i),
                 mouse_b_id=max(focal_i, partner_i),
-                display_name=f"Exclusive {focal_i}→{partner_i}",
+                display_name=f"Behavior {focal_i}→{partner_i}",
             )
             labels = block["behavior_label"].astype(str).to_numpy()
             recon = (

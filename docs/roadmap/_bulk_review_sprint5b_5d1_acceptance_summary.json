@@ -6,7 +6,8 @@
   "gates": {
     "sprint_5d1_d1_correction": "accepted",
     "sprint_5b_automated_laboratory_acceptance": "accepted",
-    "sprint_5c_human_gui_acceptance": "next_not_started",
+    "sprint_5c_human_layout_timeline_ux": "accepted",
+    "sprint_5c_remaining_functional_human_gui_obligations": "not_verified",
     "bulk_review_mvp_complete": false
   },
   "session_e": {

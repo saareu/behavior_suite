@@ -1,6 +1,6 @@
 # Subsystem 10 — Bulk Behavioral Review MVP
 
-**Status:** Increment 1A **architecturally accepted**. Increment 1B **architecturally accepted**. Increment 1C **architecturally accepted**. Increment 1D **architecturally accepted**. Increment 1E **architecturally accepted**. Increments **1A–1E complete**. **Sprint 1 — Bulk Review Core — complete** (headless Core acceptance only). **Sprint 2 — Animated Label Gallery — architecturally accepted and complete** (read-only presentation-only GUI). **Sprint 3 — Interactive Bulk Review — architecturally accepted and complete** after integration (interactive marking/approval/async GUI wiring). **Sprint 4 — Focal Identity & Crop — architecturally accepted and complete after successful integration** (presentation-only; Case B/G crop-safety corrections included). **Sprint 5D.1 — D1 reapproval authority correction — accepted and integrated**. **Sprint 5B — automated laboratory acceptance — complete / accepted** (API laboratory validation). **Sprint 5C — human GUI acceptance — next; not started**. Entire Bulk Review MVP remains **incomplete**. Do **not** mark the entire Bulk Review MVP or S10 complete. Do **not** begin Sprint 5C from this closure alone.
+**Status:** Increment 1A **architecturally accepted**. Increment 1B **architecturally accepted**. Increment 1C **architecturally accepted**. Increment 1D **architecturally accepted**. Increment 1E **architecturally accepted**. Increments **1A–1E complete**. **Sprint 1 — Bulk Review Core — complete** (headless Core acceptance only). **Sprint 2 — Animated Label Gallery — architecturally accepted and complete** (read-only presentation-only GUI). **Sprint 3 — Interactive Bulk Review — architecturally accepted and complete** after integration (interactive marking/approval/async GUI wiring). **Sprint 4 — Focal Identity & Crop — architecturally accepted and complete after successful integration** (presentation-only; Case B/G crop-safety corrections included). **Sprint 5D.1 — D1 reapproval authority correction — accepted and integrated**. **Sprint 5B — automated laboratory acceptance — complete / accepted** (API laboratory validation). **Sprint 5C — human layout / Timeline UX — accepted** (four-workspace + Detailed Timeline refinements; Scientific Core unchanged); **remaining Sprint 5C functional human GUI obligations — not verified**. Entire Bulk Review MVP remains **incomplete**. Do **not** mark the entire Bulk Review MVP or S10 complete. Do **not** claim unperformed Sprint 5C functional workflow tests passed.
 
 **Architectural acceptance (Increment 1E):** accepted against start baseline `b12517f4aa00c33fe7bf1b092fd8e3286d51269b`.
 
@@ -12,7 +12,9 @@
 
 **Sprint 5D.1 / 5B integration baseline:** `ecf1a2e3b77aa549b15fe8c8b6299ada08ff79ab`. Acceptance record: [`../roadmap/bulk_review_sprint5b_5d1_acceptance.md`](../roadmap/bulk_review_sprint5b_5d1_acceptance.md).
 
-**Date:** 2026-12-14  
+**Sprint 5C layout / Timeline UX baseline:** `36e7397756d3fbb4e47a76df83b193c3dc445b0e`. Acceptance record: [`../roadmap/bulk_review_sprint5c_layout_acceptance.md`](../roadmap/bulk_review_sprint5c_layout_acceptance.md).
+
+**Date:** 2026-12-15  
 **Baseline (1E start):** `b12517f4aa00c33fe7bf1b092fd8e3286d51269b` (integrated 1D on remote main)  
 **Scope (1E):** Profile sequential reference; scoped batch regeneration for consecutive bulk removal/restoration exclusive writes; paired sequential↔optimized equivalence; measured performance evidence; headless Core acceptance scenario; retain all 1A–1D safety/authority contracts.  
 **Non-scope (1E / Sprint 1 closure):** Animated Label Gallery (Sprint 2); Interactive Bulk Review UI (Sprint 3); Focal Identity/Crop (Sprint 4); laboratory MVP acceptance (Sprint 5); global replay redesign; new journal/artifact formats; new locking; Force Override; ownership re-bind; multi-session review; Product Quality Sprint 4; S8/S9 mutation.
@@ -115,7 +117,7 @@ Bulk workspace:
 
 **Sprint 1 — Bulk Review Core — complete** (Increments 1A–1E). This is headless Core acceptance, not GUI or laboratory acceptance. **Sprint 2 — Animated Label Gallery — architecturally accepted and complete** (read-only presentation only). **Sprint 3 — Interactive Bulk Review — architecturally accepted and complete** after integration (interactive marking/approval/async GUI wiring; not laboratory MVP acceptance).
 
-Do **not** mark the entire Bulk Review MVP complete. **Sprint 4 — Focal Identity & Crop** is **architecturally accepted and complete** after integration (see §12D). **Sprint 5B** automated laboratory API acceptance is **complete** (see §12E); **Sprint 5C** human GUI acceptance is next and **not started**.
+Do **not** mark the entire Bulk Review MVP complete. **Sprint 4 — Focal Identity & Crop** is **architecturally accepted and complete** after integration (see §12D). **Sprint 5B** automated laboratory API acceptance is **complete** (see §12E); **Sprint 5C** human layout / Timeline UX is **accepted** (see §12F); remaining Sprint 5C functional human GUI obligations are **not verified**.
 
 ---
 
@@ -933,8 +935,9 @@ sprint wires Sprint 1 Core bulk semantics into the existing S10 page and
 complete and does **not** constitute laboratory acceptance. **Sprint 4 — Focal
 Identity & Crop** is separately **architecturally accepted and complete** after
 integration (see §12D). Later Sprint **5B** laboratory API acceptance is
-recorded in §12E; Sprint **5C** human GUI acceptance remains **not started**.
-**Do not begin Sprint 5C** from this historical Sprint 3 note alone.
+recorded in §12E; Sprint **5C** layout / Timeline UX acceptance is recorded in
+§12F (remaining Sprint 5C functional GUI obligations are not verified).
+**Do not** treat this historical Sprint 3 note as Sprint 5C functional closure.
 
 **Sprint 3 start baseline:** `407aa599f6f0a3a7190231fb881084163ec4d9d4` (Sprint 2
 closure on integrated main).
@@ -1128,14 +1131,16 @@ Explicit limitations (binding; **not** already verified as laboratory acceptance
 - Publication warning behavior is verified. Published-artifact evidence through
   the complete GUI workflow remains incompletely reported.
 
-### Deferred Sprint 5 (status as of Sprint 5B integration)
+### Deferred Sprint 5 (status as of Sprint 5C layout acceptance)
 
 - **Sprint 5B — automated laboratory API acceptance:** **complete / accepted**
   on genuine Session E (`results_package__20261029T182538`) after the Sprint
   5D.1 D1 correction (see §12E).
-- **Sprint 5C — human GUI acceptance:** **next; not started**. Visible desktop
-  obligations from Sprint 3/4 closures remain binding and are not satisfied by
-  Sprint 5B API evidence alone.
+- **Sprint 5C — human layout / Timeline UX:** **accepted** (four-workspace
+  layout + Detailed Timeline refinements; Scientific Core unchanged; see §12F).
+- **Sprint 5C — remaining functional human GUI obligations:** **not verified**.
+  Visible desktop workflow obligations from Sprint 3/4 closures remain binding
+  and are not satisfied by layout acceptance or Sprint 5B API evidence alone.
 - Entire Bulk Review MVP remains **incomplete**.
 
 ---
@@ -1488,8 +1493,9 @@ reconciliation.
 ### Sprint 5 acceptance obligations
 
 **Sprint 5B automated laboratory API acceptance** is **complete / accepted**
-(see §12E). The following remain **Sprint 5C human GUI** obligations and are
-**not** verified by Sprint 5B alone:
+(see §12E). **Sprint 5C human layout / Timeline UX** is **accepted** (see
+§12F). The following remain **Sprint 5C functional human GUI** obligations and
+are **not** verified by Sprint 5B API evidence or layout acceptance alone:
 
 1. Verify actual visible desktop interaction and playback on a genuinely
    eligible disposable laboratory source.
@@ -1514,8 +1520,9 @@ approval. Do **not** mark the entire Bulk Review MVP complete.
 `tests/ui/test_bulk_review_sprint3_async.py`. Do **not** mark the entire Bulk
 Review MVP complete. **Sprint 4 — Focal Identity & Crop** is **architecturally
 accepted and complete** after integration (see §12D). **Sprint 5B** laboratory
-API acceptance is complete (see §12E); **Sprint 5C** human GUI acceptance is
-next and **not started**.
+API acceptance is complete (see §12E); **Sprint 5C** layout / Timeline UX is
+accepted (see §12F); remaining Sprint 5C functional GUI obligations are **not
+verified**.
 
 ---
 
@@ -1524,8 +1531,9 @@ next and **not started**.
 **Integration baseline:** `ecf1a2e3b77aa549b15fe8c8b6299ada08ff79ab`  
 **Status:** Sprint **5D.1** D1 correction **accepted and integrated**. Sprint
 **5B** automated laboratory acceptance **complete / accepted**. Sprint **5C**
-human GUI acceptance **not started**. Entire Bulk Review MVP remains
-**incomplete**.
+human layout / Timeline UX later accepted separately (see §12F); remaining
+Sprint 5C functional human GUI obligations **not verified**. Entire Bulk Review
+MVP remains **incomplete**.
 
 Authoritative acceptance record:
 [`../roadmap/bulk_review_sprint5b_5d1_acceptance.md`](../roadmap/bulk_review_sprint5b_5d1_acceptance.md)
@@ -1583,6 +1591,45 @@ Authoritative acceptance record:
 
 ---
 
+## 12F. Sprint 5C layout & Detailed Timeline UX acceptance
+
+**Pre-integration baseline:** `36e7397756d3fbb4e47a76df83b193c3dc445b0e`  
+**Status:** Researcher-accepted **human layout / Timeline UX** closure.
+Scientific Core **unchanged**. Remaining Sprint 5C **functional** human GUI
+obligations **not verified**. Entire Bulk Review MVP remains **incomplete**.
+Product Quality Sprints 4–5 remain **deferred**.
+
+Authoritative acceptance record:
+[`../roadmap/bulk_review_sprint5c_layout_acceptance.md`](../roadmap/bulk_review_sprint5c_layout_acceptance.md).
+
+### Accepted presentation scope
+
+- Four workspaces: Detailed Timeline, Detailed Gallery, Bulk Review, Publish &
+  Export.
+- Gallery-first dominant geometry; Detailed Timeline splitters + scrollable
+  editing rail.
+- Behavior terminology; collapsible Contact/SBS editing and edit history;
+  optional Contact/SBS ethogram lane visibility (presentation chrome only).
+- Shared Undo/Redo; workspace lifecycle / state preservation.
+
+Ethogram `display_name` chrome only (`Exclusive …` → `Behavior …`); scientific
+lane identities unchanged.
+
+### Not claimed by this acceptance
+
+Complete functional human GUI workflow under laboratory observation (draft
+lifecycle, marking/approval/reapproval, conflict UX, publication dialog,
+crop-mode usefulness assessment, GUI responsiveness, shutdown) remains
+outstanding per §12C Sprint 5 acceptance obligations.
+
+### Preserved disclosures
+
+Known Qt teardown aborts on some GUI test exits; Windows atomic-replace
+observations; alternate-root GUI lifecycle unsupported; Session E crop
+availability low with crop-safety policy unchanged.
+
+---
+
 ## 13. Validation notes
 
 ### Final Increment 1E / Sprint 1 Core verification evidence
@@ -1610,7 +1657,8 @@ NAS performance at this closure.
 ### Existing validation limitations
 
 - Sprint 5B automated laboratory **API** acceptance is complete on Session E
-  (§12E); Sprint 5C human **GUI** acceptance remains outstanding.
+  (§12E); Sprint 5C human layout / Timeline UX is accepted (§12F); remaining
+  Sprint 5C functional human **GUI** obligations remain outstanding.
 - NAS review-write-path reapproval was measured in an isolated single-host
   context; an entirely NAS-resident scientific session was not claimed.
 - Sprint 2 provides read-only Bulk GUI + shared-scheduler playback;
@@ -1641,8 +1689,8 @@ Completed Bulk Review Core provides:
 - Scoped equivalent batch regeneration
 - Existing publication compatibility
 
-**Not complete:** entire Bulk Review MVP; human GUI laboratory acceptance
-(Sprint 5C; see §12E); Product Quality Sprint 4.
+**Not complete:** entire Bulk Review MVP; remaining Sprint 5C functional human
+GUI laboratory obligations (see §12F); Product Quality Sprint 4.
 
 **Sprint 2 complete separately:** animated read-only label gallery with
 accepted shared-scheduler elapsed-time playback (see §12B).
@@ -1655,8 +1703,11 @@ and conservative fixed focused crop, including accepted Case B/G corrections
 (see §12D).
 
 **Sprint 5D.1 + 5B complete separately:** D1 reapproval authority correction
-and automated Session E laboratory API acceptance (see §12E). Sprint 5C human
-GUI acceptance remains next and not started.
+and automated Session E laboratory API acceptance (see §12E).
+
+**Sprint 5C layout / Timeline UX complete separately:** four-workspace layout
+and Detailed Timeline UX accepted (see §12F). Remaining Sprint 5C functional
+human GUI obligations are not verified.
 
 ---
 

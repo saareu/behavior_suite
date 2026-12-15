@@ -1,9 +1,10 @@
 # Active Development Priority
 
-**Date:** 2026-12-14  
-**Integration baseline:** Sprint 5D.1 D1 correction + Sprint 5B automated
-laboratory acceptance integrated on `origin/main` from baseline
-`ecf1a2e3b77aa549b15fe8c8b6299ada08ff79ab`.  
+**Date:** 2026-12-15  
+**Integration baseline:** S10 four-workspace layout + Detailed Timeline UX
+accepted and integrated from baseline
+`36e7397756d3fbb4e47a76df83b193c3dc445b0e` (on top of prior Sprint 5D.1 + 5B
+integration).  
   (PQ Sprints 4–5 remain deferred)
 
 ---
@@ -26,8 +27,9 @@ laboratory acceptance integrated on `origin/main` from baseline
 | Sprint 4 — Focal Identity & Crop | **Architecturally accepted and complete after successful integration** (presentation-only; Case B/G crop-safety corrections included) |
 | Sprint 5D.1 — D1 reapproval authority correction | **Accepted and integrated** |
 | Sprint 5B — Automated laboratory acceptance | **Complete / accepted** (API laboratory validation on Session E) |
-| Sprint 5C — Human GUI acceptance | **Next planned; not started** |
-| Entire Bulk Review MVP / S10 gallery lab acceptance | Incomplete (Sprint 5C human GUI obligations remain) |
+| Sprint 5C — Human layout / Timeline UX | **Accepted** (four-workspace layout + Detailed Timeline UX; Scientific Core unchanged) |
+| Sprint 5C — Remaining functional human GUI obligations | **Not verified** |
+| Entire Bulk Review MVP / S10 gallery lab acceptance | Incomplete (remaining Sprint 5C functional GUI obligations) |
 
 ---
 
@@ -50,12 +52,16 @@ genuine Session E package `results_package__20261029T182538`) are **accepted
 and integrated**. See
 [`bulk_review_sprint5b_5d1_acceptance.md`](bulk_review_sprint5b_5d1_acceptance.md).
 
-**Sprint 5C — Human GUI acceptance** is the **next planned** increment and is
-**not started**. Do **not** begin Sprint 5C from this note alone. Do **not**
-begin Product Quality Sprint 4 or 5 from this note. Do **not** mark the entire
-Bulk Review MVP complete. Do **not** relax the accepted Sprint 4 crop-safety
-policy without separate evidence and approval. Do **not** implement alternate
-review-root GUI lifecycle support from this note.
+**Sprint 5C human layout acceptance** (four-workspace layout + Detailed
+Timeline UX refinements) is **accepted** by the researcher. Scientific Core is
+unchanged. See
+[`bulk_review_sprint5c_layout_acceptance.md`](bulk_review_sprint5c_layout_acceptance.md).
+Remaining Sprint 5C **functional** human GUI workflow obligations are **not
+verified**. Do **not** mark Sprint 5C or the entire Bulk Review MVP complete.
+Do **not** begin Product Quality Sprint 4 or 5 from this note. Do **not**
+relax the accepted Sprint 4 crop-safety policy without separate evidence and
+approval. Do **not** implement alternate review-root GUI lifecycle support
+from this note.
 
 Existing S10 / overlay roadmap material remains authoritative for accepted
 prior work:
@@ -64,16 +70,17 @@ prior work:
 - [`post_v011_overlay_architecture.md`](post_v011_overlay_architecture.md)
 - [`product_quality_sprint_3_closure_review.md`](product_quality_sprint_3_closure_review.md)
 - [`bulk_review_sprint5b_5d1_acceptance.md`](bulk_review_sprint5b_5d1_acceptance.md)
+- [`bulk_review_sprint5c_layout_acceptance.md`](bulk_review_sprint5c_layout_acceptance.md)
 
 ---
 
 ## Explicit non-goals of this checkpoint
 
-- Do not begin Sprint 5C human GUI acceptance from this note.
+- Do not claim remaining Sprint 5C functional human GUI workflow tests passed.
 - Do not begin Product Quality Sprint 4 or Sprint 5 from this note.
 - Do not create a release tag from this note.
-- Do not mark the entire Bulk Review MVP or S10 complete from Sprint 5B
-  laboratory API acceptance alone.
+- Do not mark the entire Bulk Review MVP or S10 complete from layout acceptance
+  or Sprint 5B laboratory API acceptance alone.
 - Do not modify scientific artifacts or CSV exports as part of this priority
   update.
 - Do not relax the accepted crop-safety policy without separate evidence and

@@ -8,13 +8,16 @@
 | --- | --- |
 | Sprint 5D.1 D1 correction | **Accepted** and integrated |
 | Sprint 5B automated laboratory acceptance | **Complete / accepted** |
-| Sprint 5C human GUI acceptance | **Next; not started** |
+| Sprint 5C human layout / Timeline UX | **Accepted** (see [`bulk_review_sprint5c_layout_acceptance.md`](bulk_review_sprint5c_layout_acceptance.md)) |
+| Sprint 5C remaining functional human GUI obligations | **Not verified** |
 | Entire Bulk Review MVP | **Incomplete** |
 
-This record distinguishes **laboratory API acceptance** (Sprint 5B; complete) from
-**human GUI acceptance** (Sprint 5C; outstanding). Do **not** mark the Bulk
-Review MVP complete. Do **not** begin Sprint 5C, Product Quality Sprint 4, crop
-policy changes, or alternate-root GUI support from this integration alone.
+This record distinguishes **laboratory API acceptance** (Sprint 5B; complete)
+from **human GUI acceptance**. Layout/Timeline UX acceptance is recorded
+separately and does **not** close remaining Sprint 5C functional GUI workflow
+obligations. Do **not** mark the Bulk Review MVP complete. Do **not** begin
+Product Quality Sprint 4, crop policy changes, or alternate-root GUI support
+from this integration alone.
 
 Local operational evidence (not committed):
 
@@ -139,12 +142,17 @@ timestamp-boundary notes; historical native Qt shutdown / teardown aborts.
 
 ---
 
-## 5. Sprint 5C readiness
+## 5. Sprint 5C status (layout accepted; functional GUI remaining)
 
-Human GUI Sprint 5C is next and **not started**. Checklist retained locally at
+**Human layout / Timeline UX** for Sprint 5C is **accepted** (four-workspace
+layout + Detailed Timeline refinements). Authoritative layout record:
+[`bulk_review_sprint5c_layout_acceptance.md`](bulk_review_sprint5c_layout_acceptance.md).
+
+Checklist retained locally at
 `_ops_evidence/sprint_5b_continuation_after_d1__20261214T145418/reports/SPRINT_5C_HUMAN_CHECKLIST.md`.
 
-Still required under human observation: full-arena/crop presentation, marking
-and whole-label confirmation UX, reopen/reapprove, Undo/Redo, conflict
-presentation, publication warning dialog, visible E-scale responsiveness, and
-application shutdown — under a safe isolated acceptance draft context.
+Still required under human observation (not claimed by layout acceptance):
+full-arena/crop presentation usefulness, marking and whole-label confirmation
+UX, reopen/reapprove, Undo/Redo, conflict presentation, publication warning
+dialog, visible E-scale responsiveness, and application shutdown — under a safe
+isolated acceptance draft context.

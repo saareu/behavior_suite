@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSlider,
     QSpinBox,
+    QSplitter,
     QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -85,6 +86,7 @@ from ui.controllers.behavioral_review_controller import (
     GALLERY_EDIT_REQUIRES_DRAFT_MESSAGE,
     VIEW_MODE_BULK,
     VIEW_MODE_GALLERY,
+    VIEW_MODE_PUBLISH_EXPORT,
     VIEW_MODE_TIMELINE,
     BehavioralReviewController,
     BehavioralReviewUiError,
@@ -198,6 +200,9 @@ class BehavioralReviewPage(QWidget):
         self._last_bulk_generation: int | None = None
         self._last_bulk_decision_generation: int | None = None
         self._bulk_outcome_shown_token: str | None = None
+        self._discovery_user_pinned: bool | None = None
+        self._timeline_v_sizes: list[int] | None = None
+        self._body_h_sizes: list[int] | None = None
         self.refresh_from_state()
 
     def closeEvent(self, event) -> None:  # noqa: N802
@@ -387,6 +392,9 @@ class BehavioralReviewPage(QWidget):
         editing_form.addRow(edit_buttons)
 
         self.video = PoseVideoView()
+        # Page-local minimum: shared PoseVideoView defaults (480×360) force the
+        # Detailed Timeline window past laptop viewports and clip bouts/edits.
+        self.video.setMinimumSize(160, 90)
         self.video.setSizePolicy(
             QSizePolicy.Policy.Expanding,
             QSizePolicy.Policy.Expanding,
@@ -394,11 +402,18 @@ class BehavioralReviewPage(QWidget):
         self.analysis_clock_label = QLabel("Analysis: sample — · t — s")
         self.prepared_clock_label = QLabel("Prepared: frame — · t — s")
         self.plateau_label = QLabel("Plateau: —")
-        clock_row = QHBoxLayout()
-        clock_row.addWidget(self.analysis_clock_label)
-        clock_row.addWidget(self.prepared_clock_label)
-        clock_row.addWidget(self.plateau_label)
-        clock_row.addStretch(1)
+        for _clock in (
+            self.analysis_clock_label,
+            self.prepared_clock_label,
+            self.plateau_label,
+        ):
+            _clock.setWordWrap(True)
+            _clock.setMinimumWidth(0)
+        clock_col = QVBoxLayout()
+        clock_col.setSpacing(0)
+        clock_col.addWidget(self.analysis_clock_label)
+        clock_col.addWidget(self.prepared_clock_label)
+        clock_col.addWidget(self.plateau_label)
 
         self.play_button = QPushButton("Play")
         self.play_button.clicked.connect(self._toggle_play)
@@ -419,20 +434,22 @@ class BehavioralReviewPage(QWidget):
             self.speed_combo.addItem(f"{speed:g}×", speed)
         self.speed_combo.setCurrentIndex(2)
         self.speed_combo.currentIndexChanged.connect(self._speed_changed)
-        transport = QHBoxLayout()
+        transport_row = QHBoxLayout()
         for widget in (
             self.play_button,
             self.step_back_button,
             self.step_fwd_button,
             self.prev_bout_button,
             self.next_bout_button,
-            self.jump_start_button,
-            self.jump_end_button,
         ):
-            transport.addWidget(widget)
-        transport.addWidget(QLabel("Speed"))
-        transport.addWidget(self.speed_combo)
-        transport.addStretch(1)
+            transport_row.addWidget(widget)
+        transport_row.addStretch(1)
+        jump_row = QHBoxLayout()
+        jump_row.addWidget(self.jump_start_button)
+        jump_row.addWidget(self.jump_end_button)
+        jump_row.addWidget(QLabel("Speed"))
+        jump_row.addWidget(self.speed_combo)
+        jump_row.addStretch(1)
 
         self.scrubber = QSlider(Qt.Orientation.Horizontal)
         self.scrubber.setMinimum(0)
@@ -443,9 +460,9 @@ class BehavioralReviewPage(QWidget):
         self.direction_combo.currentIndexChanged.connect(self._direction_changed)
         self.channel_combo = QComboBox()
         self.channel_combo.addItem("(all channels)", None)
-        self.channel_combo.addItem("exclusive", CHANNEL_EXCLUSIVE)
-        self.channel_combo.addItem("contact", CHANNEL_CONTACT)
-        self.channel_combo.addItem("side_by_side", CHANNEL_SIDE_BY_SIDE)
+        self.channel_combo.addItem("Behavior", CHANNEL_EXCLUSIVE)
+        self.channel_combo.addItem("Contact", CHANNEL_CONTACT)
+        self.channel_combo.addItem("Side-by-side", CHANNEL_SIDE_BY_SIDE)
         self.channel_combo.currentIndexChanged.connect(self._channel_changed)
         nav_row = QHBoxLayout()
         nav_row.addWidget(QLabel("Direction"))
@@ -456,25 +473,57 @@ class BehavioralReviewPage(QWidget):
         viewer_group = QGroupBox("Video / playhead")
         viewer_layout = QVBoxLayout(viewer_group)
         viewer_layout.addWidget(self.video, 1)
-        viewer_layout.addLayout(clock_row)
+        viewer_layout.addLayout(clock_col)
         viewer_layout.addWidget(self.scrubber)
-        viewer_layout.addLayout(transport)
+        viewer_layout.addLayout(transport_row)
+        viewer_layout.addLayout(jump_row)
         viewer_layout.addLayout(nav_row)
+        viewer_group.setMinimumHeight(140)
+        viewer_group.setMinimumWidth(0)
+        viewer_group.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Preferred,
+        )
+        for _btn in (
+            self.play_button,
+            self.step_back_button,
+            self.step_fwd_button,
+            self.prev_bout_button,
+            self.next_bout_button,
+            self.jump_start_button,
+            self.jump_end_button,
+        ):
+            _btn.setMinimumWidth(0)
 
         self.timeline = EthogramTimelineView()
         self.timeline.sample_seek_requested.connect(self._timeline_seek)
+        self.show_parallel_lanes_check = QCheckBox("Show Contact & Side-by-side")
+        self.show_parallel_lanes_check.setChecked(False)
+        self.show_parallel_lanes_check.setToolTip(
+            "Display-only: hide or show Contact and Side-by-side ethogram lanes. "
+            "Does not change stored labels or channel data."
+        )
+        self.show_parallel_lanes_check.toggled.connect(
+            self._show_parallel_lanes_toggled
+        )
         timeline_group = QGroupBox("Ethogram timeline (dense)")
         timeline_layout = QVBoxLayout(timeline_group)
+        timeline_layout.addWidget(self.show_parallel_lanes_check)
         timeline_layout.addWidget(self.timeline)
+        timeline_group.setMinimumHeight(120)
+        timeline_group.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Preferred,
+        )
 
         bouts_group = QGroupBox("Bouts")
         bouts_layout = QVBoxLayout(bouts_group)
         filter_row = QHBoxLayout()
         self.bout_channel_filter = QComboBox()
         self.bout_channel_filter.addItem("(all channels)", None)
-        self.bout_channel_filter.addItem("exclusive", CHANNEL_EXCLUSIVE)
-        self.bout_channel_filter.addItem("contact", CHANNEL_CONTACT)
-        self.bout_channel_filter.addItem("side_by_side", CHANNEL_SIDE_BY_SIDE)
+        self.bout_channel_filter.addItem("Behavior", CHANNEL_EXCLUSIVE)
+        self.bout_channel_filter.addItem("Contact", CHANNEL_CONTACT)
+        self.bout_channel_filter.addItem("Side-by-side", CHANNEL_SIDE_BY_SIDE)
         self.bout_channel_filter.currentIndexChanged.connect(self._bout_filters_changed)
         self.bout_behavior_filter = QLineEdit()
         self.bout_behavior_filter.setPlaceholderText("behavior filter (exact)")
@@ -495,38 +544,61 @@ class BehavioralReviewPage(QWidget):
         )
         self.bout_table.horizontalHeader().setStretchLastSection(True)
         self.bout_table.itemSelectionChanged.connect(self._bout_selection_changed)
+        self.bout_table.setMinimumHeight(72)
+        self.bout_table.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Expanding,
+        )
         bouts_layout.addLayout(filter_row)
-        bouts_layout.addWidget(self.bout_table)
+        bouts_layout.addWidget(self.bout_table, 1)
+        bouts_group.setMinimumHeight(110)
+        bouts_group.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Expanding,
+        )
 
-        # Timeline / Detailed Gallery / Bulk Review (inspection surfaces).
-        # Bulk Review is read-only presentation and never creates drafts or
-        # mutates scientific state (Sprint 2).
+        # Four task-oriented workspaces (Sprint 5C usability correction).
+        # Same page/controller/widgets; layout visibility only.
         view_mode_row = QHBoxLayout()
         self.timeline_mode_radio = QRadioButton("Detailed Timeline")
         self.gallery_mode_radio = QRadioButton("Detailed Gallery")
         self.bulk_mode_radio = QRadioButton("Bulk Review")
+        self.publish_mode_radio = QRadioButton("Publish & Export")
         self.timeline_mode_radio.setChecked(True)
         self.view_mode_group = QButtonGroup(self)
         self.view_mode_group.addButton(self.timeline_mode_radio)
         self.view_mode_group.addButton(self.gallery_mode_radio)
         self.view_mode_group.addButton(self.bulk_mode_radio)
+        self.view_mode_group.addButton(self.publish_mode_radio)
         # Each radio must connect: QRadioButton.toggled(False) is ignored by
         # `_view_mode_toggled`, so selection only fires when the chosen radio
         # itself emits toggled(True).
         self.timeline_mode_radio.toggled.connect(self._view_mode_toggled)
         self.gallery_mode_radio.toggled.connect(self._view_mode_toggled)
         self.bulk_mode_radio.toggled.connect(self._view_mode_toggled)
-        view_mode_row.addWidget(QLabel("View"))
+        self.publish_mode_radio.toggled.connect(self._view_mode_toggled)
+        view_mode_row.addWidget(QLabel("Workspace"))
         view_mode_row.addWidget(self.timeline_mode_radio)
         view_mode_row.addWidget(self.gallery_mode_radio)
         view_mode_row.addWidget(self.bulk_mode_radio)
+        view_mode_row.addWidget(self.publish_mode_radio)
         view_mode_row.addStretch(1)
 
-        timeline_page = QWidget()
-        timeline_page_layout = QVBoxLayout(timeline_page)
-        timeline_page_layout.setContentsMargins(0, 0, 0, 0)
-        timeline_page_layout.addWidget(timeline_group)
-        timeline_page_layout.addWidget(bouts_group)
+        self.timeline_v_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.timeline_v_splitter.setChildrenCollapsible(False)
+        self.timeline_v_splitter.addWidget(viewer_group)
+        self.timeline_v_splitter.addWidget(timeline_group)
+        self.timeline_v_splitter.addWidget(bouts_group)
+        self.timeline_v_splitter.setStretchFactor(0, 2)
+        self.timeline_v_splitter.setStretchFactor(1, 2)
+        self.timeline_v_splitter.setStretchFactor(2, 3)
+        self.timeline_v_splitter.setSizes([200, 180, 260])
+        self.timeline_v_splitter.splitterMoved.connect(
+            self._on_timeline_splitter_moved
+        )
+        self.viewer_group = viewer_group
+        self.timeline_group = timeline_group
+        self.bouts_group = bouts_group
 
         gallery_group = QGroupBox(
             "Behavior gallery (exclusive bouts; working-draft Accept/Reject)"
@@ -696,10 +768,8 @@ class BehavioralReviewPage(QWidget):
         bulk_controls.addWidget(QLabel("View"))
         bulk_controls.addWidget(self.bulk_viewing_mode_combo)
         bulk_controls.addWidget(self.bulk_focal_indicator_check)
-        bulk_controls.addStretch(1)
-        bulk_playback = QHBoxLayout()
-        self.bulk_autoplay_radio = QRadioButton("Autoplay visible")
-        self.bulk_hover_radio = QRadioButton("Hover to play")
+        self.bulk_autoplay_radio = QRadioButton("Autoplay")
+        self.bulk_hover_radio = QRadioButton("Hover")
         self.bulk_autoplay_radio.setChecked(True)
         self.bulk_playback_group = QButtonGroup(self)
         self.bulk_playback_group.addButton(self.bulk_autoplay_radio)
@@ -709,10 +779,10 @@ class BehavioralReviewPage(QWidget):
         self.bulk_pause_button = QPushButton("Pause")
         self.bulk_pause_button.setCheckable(True)
         self.bulk_pause_button.toggled.connect(self._bulk_pause_toggled)
-        bulk_playback.addWidget(self.bulk_autoplay_radio)
-        bulk_playback.addWidget(self.bulk_hover_radio)
-        bulk_playback.addWidget(self.bulk_pause_button)
-        bulk_playback.addStretch(1)
+        bulk_controls.addWidget(self.bulk_autoplay_radio)
+        bulk_controls.addWidget(self.bulk_hover_radio)
+        bulk_controls.addWidget(self.bulk_pause_button)
+        bulk_controls.addStretch(1)
         self.bulk_counts_label = QLabel("Label counts: —")
         self.bulk_counts_label.setWordWrap(True)
         self.bulk_editing_banner = QLabel("")
@@ -731,7 +801,7 @@ class BehavioralReviewPage(QWidget):
         bulk_actions.addWidget(self.bulk_reopen_button)
         bulk_actions.addWidget(self.bulk_reapprove_button)
         bulk_actions.addWidget(self.bulk_show_conflicts_button)
-        bulk_actions.addStretch(1)
+        bulk_actions.addWidget(self.bulk_counts_label, 1)
         self.bulk_status_label = QLabel(
             "Select an eligible S9 source to inspect bulk inventory."
         )
@@ -745,15 +815,17 @@ class BehavioralReviewPage(QWidget):
         )
         self.bulk_gallery_view.mark_toggled.connect(self._bulk_mark_toggled)
         bulk_layout.addLayout(bulk_controls)
-        bulk_layout.addLayout(bulk_playback)
-        bulk_layout.addWidget(self.bulk_counts_label)
         bulk_layout.addWidget(self.bulk_editing_banner)
         bulk_layout.addLayout(bulk_actions)
         bulk_layout.addWidget(self.bulk_status_label)
         bulk_layout.addWidget(self.bulk_gallery_view, 1)
 
         self.view_stack = QStackedWidget()
-        self.view_stack.addWidget(timeline_page)
+        self.view_stack.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Expanding,
+        )
+        self.view_stack.addWidget(self.timeline_v_splitter)
         self.view_stack.addWidget(gallery_group)
         self.view_stack.addWidget(bulk_group)
 
@@ -762,12 +834,15 @@ class BehavioralReviewPage(QWidget):
         self.evidence_text = QTextEdit()
         self.evidence_text.setReadOnly(True)
         self.evidence_text.setMaximumHeight(120)
+        self.evidence_text.setMinimumWidth(0)
         self.provenance_text = QTextEdit()
         self.provenance_text.setReadOnly(True)
         self.provenance_text.setMaximumHeight(80)
+        self.provenance_text.setMinimumWidth(0)
         self.reconstruction_text = QTextEdit()
         self.reconstruction_text.setReadOnly(True)
         self.reconstruction_text.setMaximumHeight(60)
+        self.reconstruction_text.setMinimumWidth(0)
         evidence_layout.addWidget(QLabel("Evidence"))
         evidence_layout.addWidget(self.evidence_text)
         evidence_layout.addWidget(QLabel("Provenance"))
@@ -779,43 +854,67 @@ class BehavioralReviewPage(QWidget):
         evidence_layout.addWidget(self.compare_label)
 
         edits_group = QGroupBox("Edit controls (draft required)")
-        edits_form = QFormLayout(edits_group)
+        edits_layout = QVBoxLayout(edits_group)
+        edits_layout.setSpacing(10)
+        edits_layout.setContentsMargins(8, 10, 8, 8)
+
         self.edit_start_spin = QSpinBox()
         self.edit_start_spin.setMaximum(10_000_000)
+        self.edit_start_spin.setMinimumWidth(0)
         self.edit_end_spin = QSpinBox()
         self.edit_end_spin.setMaximum(10_000_000)
-        range_row = QHBoxLayout()
-        range_row.addWidget(QLabel("Start"))
-        range_row.addWidget(self.edit_start_spin)
-        range_row.addWidget(QLabel("End"))
-        range_row.addWidget(self.edit_end_spin)
+        self.edit_end_spin.setMinimumWidth(0)
+        interval_section = QWidget()
+        interval_form = QFormLayout(interval_section)
+        interval_form.setContentsMargins(0, 0, 0, 0)
+        interval_form.setSpacing(4)
+        interval_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
+        interval_form.setFieldGrowthPolicy(
+            QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+        )
+        range_bounds = QVBoxLayout()
+        start_row = QHBoxLayout()
+        start_row.addWidget(QLabel("Start"))
+        start_row.addWidget(self.edit_start_spin, 1)
+        end_row = QHBoxLayout()
+        end_row.addWidget(QLabel("End"))
+        end_row.addWidget(self.edit_end_spin, 1)
+        range_bounds.addLayout(start_row)
+        range_bounds.addLayout(end_row)
         self.use_playhead_start_button = QPushButton("Start = playhead")
         self.use_playhead_start_button.clicked.connect(self._use_playhead_as_start)
         self.use_playhead_end_button = QPushButton("End = playhead")
         self.use_playhead_end_button.clicked.connect(self._use_playhead_as_end)
-        range_row.addWidget(self.use_playhead_start_button)
-        range_row.addWidget(self.use_playhead_end_button)
+        playhead_row = QHBoxLayout()
+        playhead_row.addWidget(self.use_playhead_start_button, 1)
+        playhead_row.addWidget(self.use_playhead_end_button, 1)
+        interval_form.addRow("Interval", range_bounds)
+        interval_form.addRow(playhead_row)
+        edits_layout.addWidget(interval_section)
+
+        behavior_header = QLabel("Behavior")
+        behavior_header.setStyleSheet("font-weight: 600;")
         self.exclusive_label_combo = QComboBox()
         for label in EXCLUSIVE_ETHOGRAM_LABELS:
             self.exclusive_label_combo.addItem(label, label)
-        self.apply_exclusive_button = QPushButton("Set exclusive label")
+        self.apply_exclusive_button = QPushButton("Apply behavior")
         self.apply_exclusive_button.clicked.connect(self._apply_exclusive_label)
-        self.parallel_channel_combo = QComboBox()
-        self.parallel_channel_combo.addItem("contact", CHANNEL_CONTACT)
-        self.parallel_channel_combo.addItem("side_by_side", CHANNEL_SIDE_BY_SIDE)
-        self.parallel_pred_spin = QSpinBox()
-        self.parallel_pred_spin.setRange(0, 1)
-        self.apply_parallel_button = QPushButton("Set contact/SBS pred")
-        self.apply_parallel_button.clicked.connect(self._apply_parallel_pred)
-        parallel_row = QHBoxLayout()
-        parallel_row.addWidget(self.parallel_channel_combo)
-        parallel_row.addWidget(QLabel("pred"))
-        parallel_row.addWidget(self.parallel_pred_spin)
-        parallel_row.addWidget(self.apply_parallel_button)
+        edits_layout.addWidget(behavior_header)
+        edits_layout.addWidget(self.exclusive_label_combo)
+        edits_layout.addWidget(self.apply_exclusive_button)
+
         self.trim_button = QPushButton("Trim selected bout")
         self.trim_button.clicked.connect(self._trim_bout)
         self.split_button = QPushButton("Split at playhead")
         self.split_button.clicked.connect(self._split_bout)
+        structure_row = QHBoxLayout()
+        structure_row.setSpacing(6)
+        structure_row.addWidget(self.trim_button, 1)
+        structure_row.addWidget(self.split_button, 1)
+        edits_layout.addLayout(structure_row)
+
+        review_header = QLabel("Review status")
+        review_header.setStyleSheet("font-weight: 600;")
         self.accept_button = QPushButton("Accept")
         self.accept_button.clicked.connect(
             lambda: self._set_status(STATUS_ACCEPTED)
@@ -829,35 +928,86 @@ class BehavioralReviewPage(QWidget):
             lambda: self._set_status(STATUS_UNREVIEWED)
         )
         status_row = QHBoxLayout()
-        status_row.addWidget(self.accept_button)
-        status_row.addWidget(self.reject_button)
-        status_row.addWidget(self.unreviewed_button)
+        status_row.setSpacing(6)
+        status_row.addWidget(self.accept_button, 1)
+        status_row.addWidget(self.reject_button, 1)
+        status_row.addWidget(self.unreviewed_button, 1)
+        edits_layout.addWidget(review_header)
+        edits_layout.addLayout(status_row)
+
         self.note_edit = QLineEdit()
         self.note_edit.setPlaceholderText("note text")
         self.add_note_button = QPushButton("Add note")
         self.add_note_button.clicked.connect(self._add_note)
         note_row = QHBoxLayout()
+        note_row.setSpacing(6)
         note_row.addWidget(self.note_edit, 1)
         note_row.addWidget(self.add_note_button)
-        self.undo_button = QPushButton("Undo")
-        self.undo_button.clicked.connect(self._undo)
-        self.redo_button = QPushButton("Redo")
-        self.redo_button.clicked.connect(self._redo)
-        undo_row = QHBoxLayout()
-        undo_row.addWidget(self.undo_button)
-        undo_row.addWidget(self.redo_button)
+        edits_layout.addLayout(note_row)
+
+        # Contact / SBS editing stays available but out of the primary rail path.
+        # Use a checkbox (not a checkable QGroupBox) so collapse only toggles
+        # visibility and does not fight draft enablement state.
+        self.advanced_parallel_toggle = QCheckBox("Advanced — Contact & Side-by-side")
+        self.advanced_parallel_toggle.setChecked(False)
+        self.advanced_parallel_body = QWidget()
+        advanced_body_layout = QVBoxLayout(self.advanced_parallel_body)
+        advanced_body_layout.setContentsMargins(8, 0, 0, 0)
+        advanced_body_layout.setSpacing(6)
+        self.parallel_channel_combo = QComboBox()
+        self.parallel_channel_combo.addItem("Contact", CHANNEL_CONTACT)
+        self.parallel_channel_combo.addItem("Side-by-side", CHANNEL_SIDE_BY_SIDE)
+        self.parallel_pred_combo = QComboBox()
+        self.parallel_pred_combo.addItem("Absent", 0)
+        self.parallel_pred_combo.addItem("Present", 1)
+        # Compatibility alias for older layout probes.
+        self.parallel_pred_spin = self.parallel_pred_combo
+        self.apply_parallel_button = QPushButton("Apply Contact / Side-by-side")
+        self.apply_parallel_button.clicked.connect(self._apply_parallel_pred)
+        parallel_channel_row = QHBoxLayout()
+        parallel_channel_row.addWidget(self.parallel_channel_combo, 1)
+        parallel_channel_row.addWidget(self.parallel_pred_combo)
+        advanced_body_layout.addLayout(parallel_channel_row)
+        advanced_body_layout.addWidget(self.apply_parallel_button)
+        self.advanced_parallel_body.setVisible(False)
+        self.advanced_parallel_toggle.toggled.connect(
+            self.advanced_parallel_body.setVisible
+        )
+        # Keep the historical attribute name for geometry/layout probes.
+        self.advanced_parallel_group = self.advanced_parallel_toggle
+        edits_layout.addWidget(self.advanced_parallel_toggle)
+        edits_layout.addWidget(self.advanced_parallel_body)
+
+        self.changed_intervals_toggle = QCheckBox("Changed intervals")
+        self.changed_intervals_toggle.setChecked(False)
+        self.changed_intervals_body = QWidget()
+        changed_body_layout = QVBoxLayout(self.changed_intervals_body)
+        changed_body_layout.setContentsMargins(8, 0, 0, 0)
         self.changed_intervals_label = QLabel("(no corrected intervals)")
         self.changed_intervals_label.setWordWrap(True)
-        edits_form.addRow("Interval", range_row)
-        edits_form.addRow("Exclusive label", self.exclusive_label_combo)
-        edits_form.addRow(self.apply_exclusive_button)
-        edits_form.addRow("Parallel pred", parallel_row)
-        edits_form.addRow(self.trim_button)
-        edits_form.addRow(self.split_button)
-        edits_form.addRow("Review status", status_row)
-        edits_form.addRow("Note", note_row)
-        edits_form.addRow(undo_row)
-        edits_form.addRow("Changed intervals", self.changed_intervals_label)
+        changed_body_layout.addWidget(self.changed_intervals_label)
+        self.changed_intervals_body.setVisible(False)
+        self.changed_intervals_toggle.toggled.connect(
+            self.changed_intervals_body.setVisible
+        )
+        self.changed_intervals_group = self.changed_intervals_toggle
+        edits_layout.addWidget(self.changed_intervals_toggle)
+        edits_layout.addWidget(self.changed_intervals_body)
+
+        for _edit_btn in (
+            self.use_playhead_start_button,
+            self.use_playhead_end_button,
+            self.apply_exclusive_button,
+            self.apply_parallel_button,
+            self.trim_button,
+            self.split_button,
+            self.accept_button,
+            self.reject_button,
+            self.unreviewed_button,
+            self.add_note_button,
+        ):
+            _edit_btn.setMinimumWidth(0)
+        edits_group.setMinimumWidth(0)
 
         publish_group = QGroupBox("Publication")
         publish_layout = QVBoxLayout(publish_group)
@@ -1000,23 +1150,9 @@ class BehavioralReviewPage(QWidget):
 
         self.stage_label = QLabel("Not started")
         self.stage_label.setWordWrap(True)
+        self.stage_label.setMinimumWidth(0)
+        self.stage_label.setWordWrap(True)
 
-        left = QWidget()
-        left_layout = QVBoxLayout(left)
-        left_layout.setContentsMargins(0, 0, 0, 0)
-        left_layout.addWidget(viewer_group, 1)
-        left_layout.addLayout(view_mode_row)
-        left_layout.addWidget(self.view_stack, 2)
-
-        right = QWidget()
-        right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.addWidget(session_group)
-        right_layout.addWidget(source_group)
-        right_layout.addWidget(self.mode_banner)
-        right_layout.addWidget(editing_group)
-        right_layout.addWidget(evidence_group)
-        right_layout.addWidget(edits_group)
         csv_group = QGroupBox("Export legacy framewise CSV")
         csv_form = QFormLayout(csv_group)
         csv_hint = QLabel(
@@ -1070,26 +1206,132 @@ class BehavioralReviewPage(QWidget):
         overlay_qc_layout.addWidget(overlay_qc_note)
         overlay_qc_layout.addWidget(self.overlay_qc_button)
 
-        right_layout.addWidget(publish_group)
-        right_layout.addWidget(overlay_qc_group)
-        right_layout.addWidget(pi_group)
-        right_layout.addWidget(csv_group)
-        right_layout.addWidget(self.stage_label)
-        right_layout.addStretch(1)
+        # Publish & Export workspace page (reuses existing export widgets).
+        publish_page = QWidget()
+        publish_page_layout = QHBoxLayout(publish_page)
+        publish_page_layout.setContentsMargins(0, 0, 0, 0)
+        publish_left = QWidget()
+        publish_left_layout = QVBoxLayout(publish_left)
+        publish_left_layout.setContentsMargins(0, 0, 0, 0)
+        publish_left_layout.addWidget(publish_group)
+        publish_left_layout.addWidget(overlay_qc_group)
+        publish_left_layout.addWidget(csv_group)
+        publish_left_layout.addStretch(1)
+        publish_right = QWidget()
+        publish_right_layout = QVBoxLayout(publish_right)
+        publish_right_layout.setContentsMargins(0, 0, 0, 0)
+        publish_right_layout.addWidget(pi_group)
+        publish_right_layout.addStretch(1)
+        publish_left_scroll = QScrollArea()
+        publish_left_scroll.setWidgetResizable(True)
+        publish_left_scroll.setWidget(publish_left)
+        publish_right_scroll = QScrollArea()
+        publish_right_scroll.setWidgetResizable(True)
+        publish_right_scroll.setWidget(publish_right)
+        publish_page_layout.addWidget(publish_left_scroll, 1)
+        publish_page_layout.addWidget(publish_right_scroll, 1)
+        self.view_stack.addWidget(publish_page)
 
-        right_scroll = QScrollArea()
-        right_scroll.setWidgetResizable(True)
-        right_scroll.setWidget(right)
-        right_scroll.setMinimumWidth(360)
+        self.gallery_group = gallery_group
+        self.bulk_group = bulk_group
+        self.publish_group = publish_group
+        self.evidence_group = evidence_group
+        self.edits_group = edits_group
+        self.session_group = session_group
+        self.source_group = source_group
+        self.editing_group = editing_group
+        self.overlay_qc_group = overlay_qc_group
+        self.pi_group = pi_group
+        self.csv_group = csv_group
 
-        body = QHBoxLayout()
-        body.addWidget(left, 3)
-        body.addWidget(right_scroll, 2)
+        # Shared compact chrome: workspace switcher, context, Undo/Redo, busy.
+        self.context_summary_label = QLabel("No package open.")
+        self.context_summary_label.setWordWrap(True)
+        self.shared_undo_button = QPushButton("Undo")
+        self.shared_undo_button.clicked.connect(self._undo)
+        self.shared_redo_button = QPushButton("Redo")
+        self.shared_redo_button.clicked.connect(self._redo)
+        # Two-row shared chrome keeps laptop widths usable; a single HBox was
+        # forcing ~1900px minimum and clipping Detailed Timeline controls.
+        self.mode_banner.setMinimumWidth(0)
+        self.mode_banner.setWordWrap(True)
+        self.context_summary_label.setMinimumWidth(0)
+        shared_bar = QWidget()
+        shared_outer = QVBoxLayout(shared_bar)
+        shared_outer.setContentsMargins(0, 0, 0, 0)
+        shared_outer.setSpacing(2)
+        shared_row1 = QHBoxLayout()
+        shared_row1.addLayout(view_mode_row, 2)
+        shared_row1.addWidget(self.mode_banner, 1)
+        shared_row2 = QHBoxLayout()
+        shared_row2.addWidget(self.context_summary_label, 2)
+        shared_row2.addWidget(self.shared_undo_button)
+        shared_row2.addWidget(self.shared_redo_button)
+        shared_row2.addWidget(self.stage_label, 1)
+        shared_outer.addLayout(shared_row1)
+        shared_outer.addLayout(shared_row2)
 
+        self.discovery_toggle = QPushButton("Show session / package / editing…")
+        self.discovery_toggle.setCheckable(True)
+        self.discovery_toggle.setChecked(True)
+        self.discovery_toggle.toggled.connect(self._discovery_toggle_changed)
+        self.discovery_panel = QWidget()
+        discovery_layout = QHBoxLayout(self.discovery_panel)
+        discovery_layout.setContentsMargins(0, 0, 0, 0)
+        discovery_layout.addWidget(session_group, 1)
+        discovery_layout.addWidget(source_group, 1)
+        discovery_layout.addWidget(editing_group, 1)
+
+        # Timeline-only rail: evidence + detailed edit controls (independent scroll).
+        timeline_rail_inner = QWidget()
+        timeline_rail_inner.setMinimumWidth(0)
+        timeline_rail_inner.setSizePolicy(
+            QSizePolicy.Policy.Preferred,
+            QSizePolicy.Policy.Minimum,
+        )
+        timeline_rail_layout = QVBoxLayout(timeline_rail_inner)
+        timeline_rail_layout.setContentsMargins(4, 4, 4, 4)
+        timeline_rail_layout.addWidget(evidence_group)
+        timeline_rail_layout.addWidget(edits_group)
+        timeline_rail_layout.addStretch(1)
+        evidence_group.setMinimumWidth(0)
+        self.timeline_rail = QScrollArea()
+        self.timeline_rail.setWidgetResizable(True)
+        self.timeline_rail.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.timeline_rail.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        self.timeline_rail.setWidget(timeline_rail_inner)
+        self.timeline_rail.setMinimumWidth(260)
+        self.timeline_rail.setSizePolicy(
+            QSizePolicy.Policy.Preferred,
+            QSizePolicy.Policy.Expanding,
+        )
+
+        self.body_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.body_splitter.setChildrenCollapsible(False)
+        self.body_splitter.addWidget(self.view_stack)
+        self.body_splitter.addWidget(self.timeline_rail)
+        self.body_splitter.setStretchFactor(0, 3)
+        self.body_splitter.setStretchFactor(1, 2)
+        self.body_splitter.setSizes([900, 420])
+        self.body_splitter.splitterMoved.connect(self._on_body_splitter_moved)
+
+        # Kept for tests / geometry scripts that probe content geometry.
+        self.content_left = self.view_stack
+        self.content_left_layout = None
+        self.body_layout = None
+
+        self.scope_label = scope
         root = QVBoxLayout(self)
         root.addWidget(title)
         root.addWidget(scope)
-        root.addLayout(body, 1)
+        root.addWidget(shared_bar)
+        root.addWidget(self.discovery_toggle)
+        root.addWidget(self.discovery_panel)
+        root.addWidget(self.body_splitter, 1)
 
     # ----------------------------------------------------------- session I/O
 
@@ -1857,7 +2099,7 @@ class BehavioralReviewPage(QWidget):
         self.edit_end_spin.setValue(int(self.controller.state.sample_idx))
 
     def _apply_exclusive_label(self) -> None:
-        if not self._guard_edit_idle("apply exclusive label"):
+        if not self._guard_edit_idle("apply behavior"):
             return
         label = self.exclusive_label_combo.currentData()
         try:
@@ -1867,7 +2109,7 @@ class BehavioralReviewPage(QWidget):
                 label=str(label),
             )
         except BehavioralReviewUiError as exc:
-            QMessageBox.warning(self, "Exclusive label failed", str(exc))
+            QMessageBox.warning(self, "Apply behavior failed", str(exc))
             self.status_message.emit(str(exc))
             return
         self._start_edit_task(identity)
@@ -1876,15 +2118,16 @@ class BehavioralReviewPage(QWidget):
         if not self._guard_edit_idle("apply contact/SBS"):
             return
         channel = self.parallel_channel_combo.currentData()
+        pred_value = self.parallel_pred_combo.currentData()
         try:
             identity = self.controller.begin_set_parallel_pred(
                 channel=str(channel),
                 start_sample_idx=int(self.edit_start_spin.value()),
                 end_sample_idx=int(self.edit_end_spin.value()),
-                pred_value=int(self.parallel_pred_spin.value()),
+                pred_value=int(pred_value),
             )
         except BehavioralReviewUiError as exc:
-            QMessageBox.warning(self, "Parallel pred failed", str(exc))
+            QMessageBox.warning(self, "Contact / Side-by-side failed", str(exc))
             self.status_message.emit(str(exc))
             return
         self._start_edit_task(identity)
@@ -2317,12 +2560,21 @@ class BehavioralReviewPage(QWidget):
         if timeline is None:
             self.timeline.clear()
             return
+        lanes = timeline.lanes
+        segments = timeline.segments
+        if not self.show_parallel_lanes_check.isChecked():
+            hide = {CHANNEL_CONTACT, CHANNEL_SIDE_BY_SIDE}
+            lanes = tuple(lane for lane in lanes if lane.channel not in hide)
+            visible_ids = {lane.lane_id for lane in lanes}
+            segments = tuple(
+                seg for seg in segments if seg.lane_id in visible_ids
+            )
         self.timeline.set_timeline(
             start_sample_idx=timeline.start_sample_idx,
             end_sample_idx=timeline.end_sample_idx,
             playhead_sample_idx=self.controller.state.sample_idx,
-            lanes=timeline.lanes,
-            segments=timeline.segments,
+            lanes=lanes,
+            segments=segments,
             lod_level=timeline.lod_level,
         )
         self.timeline.set_bout_highlight(
@@ -2330,28 +2582,213 @@ class BehavioralReviewPage(QWidget):
             self.controller.state.gallery_highlight_end,
         )
 
+    def _show_parallel_lanes_toggled(self, _checked: bool) -> None:
+        """Presentation-only lane visibility; does not mutate ethogram data."""
+
+        self._apply_timeline_from_state()
+
     def _sync_view_mode_controls(self) -> None:
         state = self.controller.state
-        want_gallery = state.view_mode == VIEW_MODE_GALLERY
-        want_bulk = state.view_mode == VIEW_MODE_BULK
+        mode = state.view_mode
+        want_gallery = mode == VIEW_MODE_GALLERY
+        want_bulk = mode == VIEW_MODE_BULK
+        want_publish = mode == VIEW_MODE_PUBLISH_EXPORT
         with _signals_blocked(
             self.timeline_mode_radio,
             self.gallery_mode_radio,
             self.bulk_mode_radio,
+            self.publish_mode_radio,
         ):
             self.gallery_mode_radio.setChecked(want_gallery)
             self.bulk_mode_radio.setChecked(want_bulk)
-            self.timeline_mode_radio.setChecked(not want_gallery and not want_bulk)
-        if want_bulk:
-            self.view_stack.setCurrentIndex(2)
-        elif want_gallery:
-            self.view_stack.setCurrentIndex(1)
-        else:
-            self.view_stack.setCurrentIndex(0)
+            self.publish_mode_radio.setChecked(want_publish)
+            self.timeline_mode_radio.setChecked(
+                not want_gallery and not want_bulk and not want_publish
+            )
+        if mode != VIEW_MODE_TIMELINE and self._playing:
+            self._stop_playback()
+        self._apply_workspace_layout()
         if want_gallery or want_bulk:
             self._start_gallery_previews()
         else:
             self._stop_gallery_previews()
+
+    def _on_timeline_splitter_moved(self, *_args: object) -> None:
+        if self.controller.state.view_mode == VIEW_MODE_TIMELINE:
+            self._timeline_v_sizes = list(self.timeline_v_splitter.sizes())
+
+    def _on_body_splitter_moved(self, *_args: object) -> None:
+        if self.controller.state.view_mode == VIEW_MODE_TIMELINE:
+            self._body_h_sizes = list(self.body_splitter.sizes())
+            self._sync_timeline_rail_content_width()
+
+    def _sync_timeline_rail_content_width(self) -> None:
+        """Keep the evidence/edit rail content within the viewport width.
+
+        QScrollArea + widgetResizable still honors the inner sizeHint, which can
+        leave edit controls wider than the visible rail (horizontal clipping
+        with ScrollBarAlwaysOff). Cap the inner widget to the viewport.
+        """
+
+        if not self.timeline_rail.isVisible():
+            return
+        inner = self.timeline_rail.widget()
+        if inner is None:
+            return
+        viewport_w = max(1, int(self.timeline_rail.viewport().width()))
+        inner.setMinimumWidth(0)
+        inner.setMaximumWidth(viewport_w)
+        if int(inner.width()) != viewport_w:
+            inner.resize(viewport_w, max(1, int(inner.height())))
+
+    def _remember_timeline_splitter_sizes(self) -> None:
+        if not self.timeline_rail.isVisible():
+            return
+        sizes_v = list(self.timeline_v_splitter.sizes())
+        sizes_h = list(self.body_splitter.sizes())
+        if any(size > 0 for size in sizes_v):
+            self._timeline_v_sizes = sizes_v
+        if len(sizes_h) >= 2 and sizes_h[1] > 0:
+            self._body_h_sizes = sizes_h
+
+    def _restore_timeline_splitter_sizes(self) -> None:
+        if self._timeline_v_sizes is not None:
+            self.timeline_v_splitter.setSizes(self._timeline_v_sizes)
+        else:
+            total = max(400, self.timeline_v_splitter.height())
+            # Prefer editable timeline/bouts over a dominant video pane.
+            self.timeline_v_splitter.setSizes(
+                [max(140, total // 4), max(140, total // 3), max(160, total // 2)]
+            )
+        if self._body_h_sizes is not None:
+            self.body_splitter.setSizes(self._body_h_sizes)
+        else:
+            total_w = max(600, self.body_splitter.width())
+            rail = max(260, min(420, total_w // 3))
+            self.body_splitter.setSizes([max(320, total_w - rail), rail])
+        self._sync_timeline_rail_content_width()
+
+    def _activate_view_stack_index(self, index: int) -> None:
+        """Show one workspace page without letting siblings inflate minimum size.
+
+        QStackedWidget size hints take the max of *all* pages. Bulk's gallery
+        minimum would otherwise force Detailed Timeline past laptop viewports.
+        Inactive pages use Ignored policies; bulk's explicit minimum is cleared
+        when hidden and restored when Bulk is active.
+        """
+
+        for i in range(self.view_stack.count()):
+            widget = self.view_stack.widget(i)
+            if widget is None:
+                continue
+            if i == index:
+                widget.setSizePolicy(
+                    QSizePolicy.Policy.Expanding,
+                    QSizePolicy.Policy.Expanding,
+                )
+            else:
+                widget.setSizePolicy(
+                    QSizePolicy.Policy.Ignored,
+                    QSizePolicy.Policy.Ignored,
+                )
+        if index == 2:
+            self.bulk_gallery_view.setMinimumSize(480, 360)
+        else:
+            self.bulk_gallery_view.setMinimumSize(0, 0)
+        if index == 1:
+            # BoutGalleryView cards keep a modest floor only while gallery is live.
+            self.gallery_view.setMinimumSize(160, 120)
+        else:
+            self.gallery_view.setMinimumSize(0, 0)
+        self.view_stack.setCurrentIndex(index)
+
+    def _apply_workspace_layout(self) -> None:
+        """Show only the active workspace; hidden panels must not reserve space."""
+
+        mode = self.controller.state.view_mode
+        is_timeline = mode == VIEW_MODE_TIMELINE
+        is_gallery = mode == VIEW_MODE_GALLERY
+        is_bulk = mode == VIEW_MODE_BULK
+        is_publish = mode == VIEW_MODE_PUBLISH_EXPORT
+
+        if self.timeline_rail.isVisible() and not is_timeline:
+            self._remember_timeline_splitter_sizes()
+
+        # Full-width gallery / bulk / publish: hide the timeline rail entirely.
+        if is_timeline:
+            self.timeline_rail.setMinimumWidth(260)
+            self.timeline_rail.setMaximumWidth(16777215)
+            self.timeline_rail.setVisible(True)
+            self._activate_view_stack_index(0)
+            self._restore_timeline_splitter_sizes()
+            self._sync_timeline_rail_content_width()
+        else:
+            self.timeline_rail.setVisible(False)
+            self.timeline_rail.setMinimumWidth(0)
+            self.timeline_rail.setMaximumWidth(0)
+            rail_inner = self.timeline_rail.widget()
+            if rail_inner is not None:
+                rail_inner.setMaximumWidth(16777215)
+            if is_gallery:
+                self._activate_view_stack_index(1)
+            elif is_bulk:
+                self._activate_view_stack_index(2)
+            elif is_publish:
+                self._activate_view_stack_index(3)
+            else:
+                self._activate_view_stack_index(0)
+        self._sync_discovery_panel()
+        self._sync_context_summary()
+
+    def _sync_context_summary(self) -> None:
+        state = self.controller.state
+        parts: list[str] = []
+        if state.package_run_id:
+            parts.append(f"S9={state.package_run_id}")
+        if state.review_run_id:
+            parts.append(f"draft={state.review_run_id}")
+        elif state.selected_review_run_id:
+            parts.append(f"review={state.selected_review_run_id}")
+        if state.draft_open:
+            parts.append("draft open" if state.editing_active else "draft")
+        store = state.bulk_decision_store
+        if store is not None:
+            try:
+                marked = int(store.counts().marked)
+            except Exception:  # noqa: BLE001
+                marked = 0
+            if marked:
+                parts.append(f"pending marks={marked}")
+        if not parts:
+            parts.append("No package open.")
+        self.context_summary_label.setText(" · ".join(parts))
+
+    def _sync_discovery_panel(self) -> None:
+        has_package = self.controller.state.editing_session is not None
+        if self._discovery_user_pinned is not None:
+            visible = bool(self._discovery_user_pinned)
+        else:
+            # Collapse once a package is open; expand when discovery is needed.
+            visible = not has_package
+        with _signals_blocked(self.discovery_toggle):
+            self.discovery_toggle.setChecked(visible)
+        self.discovery_panel.setVisible(visible)
+        self.discovery_toggle.setText(
+            "Hide session / package / editing…"
+            if visible
+            else "Show session / package / editing…"
+        )
+
+    def _discovery_toggle_changed(self, checked: bool) -> None:
+        if self._syncing_widgets:
+            return
+        self._discovery_user_pinned = bool(checked)
+        self.discovery_panel.setVisible(bool(checked))
+        self.discovery_toggle.setText(
+            "Hide session / package / editing…"
+            if checked
+            else "Show session / package / editing…"
+        )
 
     def _sync_gallery_from_state(self) -> None:
         state = self.controller.state
@@ -2669,11 +3106,17 @@ class BehavioralReviewPage(QWidget):
             mode = VIEW_MODE_BULK
         elif self.gallery_mode_radio.isChecked():
             mode = VIEW_MODE_GALLERY
+        elif self.publish_mode_radio.isChecked():
+            mode = VIEW_MODE_PUBLISH_EXPORT
         else:
             mode = VIEW_MODE_TIMELINE
-        if mode == self.controller.state.view_mode:
+        previous = self.controller.state.view_mode
+        if mode == previous:
             # Radios already agree with controller; avoid a redundant rebuild.
             return
+        # Layout-only switch: never reopen source or release WriterLock.
+        if previous == VIEW_MODE_TIMELINE:
+            self._stop_playback()
         if mode != VIEW_MODE_BULK:
             self._close_bulk_expanded_dialog()
         try:
@@ -2693,6 +3136,11 @@ class BehavioralReviewPage(QWidget):
                 "Bulk Review: animated label gallery over the complete immutable "
                 "inventory. Pending marks require a writable draft; Approve Label "
                 "commits whole-label science."
+            )
+        elif mode == VIEW_MODE_PUBLISH_EXPORT:
+            self.status_message.emit(
+                "Publish & Export: publication, QC overlay, PI report, and legacy "
+                "CSV controls."
             )
 
     def _gallery_source_changed(self) -> None:
@@ -3472,13 +3920,24 @@ class BehavioralReviewPage(QWidget):
             self.reject_button,
             self.unreviewed_button,
             self.add_note_button,
-            self.undo_button,
-            self.redo_button,
+            self.exclusive_label_combo,
+            self.parallel_channel_combo,
+            self.parallel_pred_combo,
+            self.edit_start_spin,
+            self.edit_end_spin,
+            self.use_playhead_start_button,
+            self.use_playhead_end_button,
+            self.note_edit,
         ):
             widget.setEnabled(writable and not mutating)
 
-        self.undo_button.setEnabled(writable and not mutating and state.can_undo)
-        self.redo_button.setEnabled(writable and not mutating and state.can_redo)
+        # Undo/Redo live only in the shared top chrome (not duplicated in the rail).
+        self.shared_undo_button.setEnabled(
+            writable and not mutating and state.can_undo
+        )
+        self.shared_redo_button.setEnabled(
+            writable and not mutating and state.can_redo
+        )
         self.publish_button.setEnabled(writable and not mutating)
         self._update_bulk_action_enabled()
 

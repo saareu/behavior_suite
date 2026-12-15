@@ -122,8 +122,17 @@ VIEW_SOURCE_REVIEWED = "reviewed_published"
 VIEW_MODE_TIMELINE = "timeline"
 VIEW_MODE_GALLERY = "gallery"
 VIEW_MODE_BULK = "bulk_review"
+VIEW_MODE_PUBLISH_EXPORT = "publish_export"
 
-_VIEW_MODES = frozenset({VIEW_MODE_TIMELINE, VIEW_MODE_GALLERY, VIEW_MODE_BULK})
+_VIEW_MODES = frozenset(
+    {
+        VIEW_MODE_TIMELINE,
+        VIEW_MODE_GALLERY,
+        VIEW_MODE_BULK,
+        VIEW_MODE_PUBLISH_EXPORT,
+    }
+)
+_GALLERY_MEDIA_VIEW_MODES = frozenset({VIEW_MODE_GALLERY, VIEW_MODE_BULK})
 
 
 class BehavioralReviewUiError(ValueError):
@@ -2244,7 +2253,7 @@ class BehavioralReviewController:
         if value not in _VIEW_MODES:
             raise BehavioralReviewUiError(
                 f"Unknown view mode {mode!r}; expected timeline, gallery, "
-                "or bulk_review."
+                "bulk_review, or publish_export."
             )
         previous = self.state.view_mode
         self.state.view_mode = value
@@ -2252,10 +2261,11 @@ class BehavioralReviewController:
             self.refresh_gallery_index()
         elif value == VIEW_MODE_BULK and self.state.editing_session is not None:
             self.refresh_bulk_gallery()
-        if value == VIEW_MODE_TIMELINE or (
-            previous in {VIEW_MODE_GALLERY, VIEW_MODE_BULK} and previous != value
-        ):
-            # Keep index but pause previews when leaving a media workspace.
+        if previous in _GALLERY_MEDIA_VIEW_MODES and previous != value:
+            # Keep index/scheduler alive; pause previews when leaving a media
+            # workspace (timeline, publish/export, or the other gallery).
+            self.pause_gallery_previews()
+        elif value not in _GALLERY_MEDIA_VIEW_MODES:
             self.pause_gallery_previews()
         return value
 
