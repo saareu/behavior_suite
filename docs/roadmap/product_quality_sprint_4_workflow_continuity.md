@@ -1,19 +1,23 @@
 # Product Quality Sprint 4 — Workflow Continuity & Resume
 
-**Status:** Architecture accepted (Phase 0 + amendments); implementation pending.  
+**Status:** Architecture accepted (Phase 0 + amendments); **Increment A accepted
+and integrated**. Increment B is the next planned increment.  
 **Date:** 2026-12-15  
-**Baseline:** `85eff9576dbc70558dd0861bc08cf656b30d8c20`  
+**Baseline (Increment A):** `e1976c5894feed33b7727df643daaa5971bd12c6`  
 **Scope:** Continue navigation S4→S10 and explicit Reopen last session only.  
 **Authority:** Recovered original post-C3 audit scope; Phase 0 Continuity design and
-four amendments accepted; Decision 6 authorizes this binding roadmap document.  
+four amendments accepted; Decision 6 authorizes this binding roadmap document;
+Increment A implementation authorized, architecturally accepted, and integrated
+against the verified baseline above.  
 **Related:** [`active_development_priority.md`](active_development_priority.md),
 [`d0_workspace_architecture.md`](d0_workspace_architecture.md),
 [`product_quality_sprint_3_closure_review.md`](product_quality_sprint_3_closure_review.md),
 [`product_quality_sprint_5_discovery_and_ui_consistency.md`](product_quality_sprint_5_discovery_and_ui_consistency.md).
 
-Do **not** begin Increment A from this document alone without an
-implementation authorization. Do **not** mark the S10 Bulk Review MVP complete.
-Do **not** begin Product Quality Sprint 5 implementation from this document.
+Do **not** mark the S10 Bulk Review MVP complete. Do **not** begin Product
+Quality Sprint 5 implementation from this document. Do **not** begin
+Increment B from this acceptance note alone without separate implementation
+authorization.
 
 ---
 
@@ -119,12 +123,12 @@ mega-sprint.
 
 | Item | Contract |
 | --- | --- |
-| When available | S4 idle; session bound. Prefer enable after a completed S4 run is selected, but do **not** require S4 success for S5 science. |
+| When available | S4 idle; session bound. **Completed S4 output is not required** (Increment A decision). |
 | Session | Shared discovery root. |
 | Run ids | None required. Do **not** pass an S4 run as an S5 source. |
 | Prerequisites | S1/preprocess eligibility discovered on S5. |
 | Missing/stale | Open S5; existing open/discovery messaging. |
-| Busy/cancel/fail | Block while S4 hard-busy; canceled S4 is not an S5 science blocker. |
+| Busy/cancel/fail | Block while S4 busy / hard-busy; canceled S4 is not an S5 science blocker. |
 
 ### S5 → S6
 
@@ -170,7 +174,7 @@ mega-sprint.
 | When available | S9 idle; prefer completed eligible package selected. |
 | Transfer | Session + optional S9 package run-id hint. |
 | Selection | Existing S10 reconcile may default newest eligible S9; do not auto-open a review draft or acquire WriterLock. |
-| S10 workspace | Layout-only landing (Timeline safe default, or remembered view mode if separately approved). |
+| S10 workspace | **Detailed Timeline** landing (Increment A decision; layout only). |
 | Non-goals | No Create/Resume draft; no publish; no bulk-edit entry. |
 
 ---
@@ -221,12 +225,28 @@ successful navigations / explicit remember, **never applied at launch**
 
 | Item | Plan |
 | --- | --- |
-| Modules | `main_window.py`; Continue controls on S4–S9 pages; optional thin handoff helpers under `ui/continuity/`; wire to existing `open_*` |
+| Modules | `main_window.py`; Continue controls on S4–S9 pages; thin handoff helpers under `ui/continuity/`; wire to existing `open_*` |
 | Dependencies | None beyond current controllers |
+| Transfer mode | **Session-only** (Increment A decision). Optional run-id hints deferred — do not introduce hint persistence or selection machinery. |
 | Tests | Continue opens correct page/group, binds same root, does not call runners; busy disables Continue; S1–S4 Continues still pass |
 | Acceptance | Operator one-click S4→…→S10 with shared session; no automatic science |
 
-**Stop before implementing Increment A** until separately authorized.
+**Increment A status: accepted and integrated** against baseline
+`e1976c5894feed33b7727df643daaa5971bd12c6`.
+
+| Validation | Outcome |
+| --- | --- |
+| Focused Continuity suite (`tests/ui/test_continuity_continue_s4_s10.py`) | **11 passed**, process exit **0** |
+| Session E automated Continue traversal smoke | **Passed** (existing artifacts only; no science launch; Timeline; `draft_open` false) |
+| D0 / workspace / S1–S4 Continue regressions | Tests passed; some GUI suites exited **-1073740791** after pass (Qt teardown) |
+| S4–S8 cancellation + S10 draft lifecycle regressions | Passed (clean exit **0** where reported) |
+| `test_s10_workspace_layout_5c.py::test_open_in_editor_and_conflict_navigate_to_timeline` | **Not passed** — native Qt abort mid-test, process exit **-1073740791** (do not classify as passed) |
+| Optional run-id hints | **Deferred** (not in Increment A) |
+| Human / operator Continuity acceptance | Remains **Increment C** |
+| Next planned increment | **Increment B** — explicit Reopen last session |
+
+Known Qt native aborts remain **unresolved** (Amendment 4 / disclosed debt); they
+are not Increment A blockers and are not Continuity acceptance evidence.
 
 ### Increment B — Explicit reopen-last-session
 
@@ -306,21 +326,18 @@ No hard dependency on Product Quality Sprint 5.
 
 ---
 
-## Unresolved architectural decisions (implementation-facing)
+## Implementation-facing decisions (settled for Increment A)
 
-These do not block documentation lock; they must be settled before or during
-the relevant increment:
+| Decision | Resolution | Applies |
+| --- | --- | --- |
+| S4→S5 Continue enablement | Available whenever a valid session is bound and S4 is idle. Completed S4 output is **not** required. S5 remains scientifically independent of S4. | Increment A |
+| S9→S10 landing workspace | Always land in **Detailed Timeline** (layout only; no draft / WriterLock). | Increment A |
+| Continuity transfer mode for A | **Session-only** context transfer. Defer optional run-id hints; do not introduce their persistence or selection machinery in Increment A. | Increment A |
+| Reopen last session UX placement | Place in the existing session-selection interface during Increment B (relationship to “Open recent” resolved then). | Increment B |
 
-1. **S4→S5 Continue enablement UX** — always when session+idle, vs only after a
-   completed S4 is selected (science independence remains mandatory either way).
-2. **S10 landing workspace** — always Timeline vs restore last view mode
-   (layout only).
-3. **Reopen UX placement** — selector “Reopen last session”, menu, or both;
-   relationship to existing “Open recent”.
-
-Settled for this design lock:
+Previously settled for this design lock:
 
 - Separate Continuity QSettings payload; keep `RecentTargetEntry` free of run ids.
-- Session-only default transfer; optional run-id hints with revalidation.
+- Session-only default transfer; optional run-id hints with revalidation (post-A).
 - Increment boundaries A → B → C as above.
 - Binding roadmap documentation authorized (Decision 6).

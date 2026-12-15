@@ -1,13 +1,14 @@
 # Active Development Priority
 
 **Date:** 2026-12-15  
-**Roadmap baseline:** `85eff9576dbc70558dd0861bc08cf656b30d8c20`  
+**Roadmap baseline:** `e1976c5894feed33b7727df643daaa5971bd12c6`  
 **Integration note:** S10 four-workspace layout + Detailed Timeline UX remain
 accepted and integrated from baseline
 `36e7397756d3fbb4e47a76df83b193c3dc445b0e` (on top of prior Sprint 5D.1 + 5B
-integration).  
+integration). Product Quality Sprint 4 **Increment A** (session-preserving
+Continue S4→S10) is accepted and integrated on this baseline.  
 **Active product-quality track:** Product Quality Sprint 4 — Workflow Continuity
-& Resume (architecture accepted; implementation pending).
+& Resume (Increment A accepted; **Increment B** next).
 
 ---
 
@@ -18,7 +19,7 @@ integration).
 | Product Quality Sprint 1 | Complete |
 | Product Quality Sprint 2 | Complete |
 | Product Quality Sprint 3 | Complete and accepted |
-| Product Quality Sprint 4 | **Active development priority** — architecture accepted (Phase 0 + amendments); implementation pending |
+| Product Quality Sprint 4 | **Active development priority** — Increment A accepted/integrated; Increment B next; Increment C holds human operator acceptance |
 | Product Quality Sprint 5 | Planned after Sprint 4 (scope recovered; architecture not finalized) |
 | S10 Bulk Review development detour | Integrated |
 | S10 posture | Field validation and maintenance |
@@ -53,7 +54,13 @@ Continuity & Resume**:
 - Architecture accepted (Phase 0 design + four amendments).
 - Binding roadmap:
   [`product_quality_sprint_4_workflow_continuity.md`](product_quality_sprint_4_workflow_continuity.md)
-- Implementation pending; stop before Increment A until separately authorized.
+- **Increment A accepted and integrated** (session-only Continue S4→S10;
+  Session E automated traversal passed; optional run-id hints deferred).
+- **Next planned increment: Increment B** (explicit Reopen last session).
+- Human / operator Continuity acceptance remains **Increment C**.
+- Known Qt native aborts remain unresolved disclosed debt (including the
+  aborted `test_open_in_editor_and_conflict_navigate_to_timeline` run —
+  not classified as passed).
 
 **Product Quality Sprint 5** (Discovery cost & UI consistency) is planned after
 Sprint 4. Scope recovered; implementation architecture not finalized:
@@ -122,13 +129,14 @@ separate maintenance authorization says otherwise.
 ## Explicit non-goals of this checkpoint
 
 - Do not claim remaining Sprint 5C functional human GUI workflow tests passed.
-- Do not begin Product Quality Sprint 4 Increment A from this note alone.
+- Do not begin Product Quality Sprint 4 Increment B from this note alone.
 - Do not begin Product Quality Sprint 5 implementation from this note.
 - Do not create a release tag from this note.
-- Do not mark the entire Bulk Review MVP or S10 complete from layout acceptance
-  or Sprint 5B laboratory API acceptance alone.
+- Do not mark the entire Bulk Review MVP or S10 complete from layout acceptance,
+  Sprint 5B laboratory API acceptance, or Sprint 4 Increment A alone.
 - Do not modify scientific artifacts or CSV exports as part of this priority
   update.
 - Do not relax the accepted crop-safety policy without separate evidence and
   approval.
 - Do not implement alternate-root GUI support from this note.
+- Do not classify Qt native-abort test runs as passed.

@@ -23,7 +23,9 @@ from ui.controllers.behavioral_arbitration_controller import (
     BehavioralArbitrationController,
 )
 from ui.controllers.behavioral_inference_controller import BehavioralInferenceController
+from ui.continuity.continue_handoff import session_root_for_continue
 from ui.controllers.behavioral_review_controller import (
+    VIEW_MODE_TIMELINE,
     BehavioralReviewController,
     BehavioralReviewUiError,
 )
@@ -306,18 +308,23 @@ class MainWindow(QMainWindow):
             self._s4_task_running_changed
         )
         self.finalization_page.task_finished.connect(self._s4_task_finished)
+        self.finalization_page.continue_next_requested.connect(self._continue_s4_to_s5)
         self.blob_features_page.unexpected_error.connect(self._show_unexpected_error)
         self.blob_features_page.status_message.connect(self.statusBar().showMessage)
         self.blob_features_page.task_running_changed.connect(
             self._s5_task_running_changed
         )
         self.blob_features_page.task_finished.connect(self._s5_task_finished)
+        self.blob_features_page.continue_next_requested.connect(self._continue_s5_to_s6)
         self.combined_features_page.unexpected_error.connect(self._show_unexpected_error)
         self.combined_features_page.status_message.connect(self.statusBar().showMessage)
         self.combined_features_page.task_running_changed.connect(
             self._s6_task_running_changed
         )
         self.combined_features_page.task_finished.connect(self._s6_task_finished)
+        self.combined_features_page.continue_next_requested.connect(
+            self._continue_s6_to_s7
+        )
         self.behavioral_inference_page.unexpected_error.connect(
             self._show_unexpected_error
         )
@@ -328,6 +335,9 @@ class MainWindow(QMainWindow):
             self._s7_task_running_changed
         )
         self.behavioral_inference_page.task_finished.connect(self._s7_task_finished)
+        self.behavioral_inference_page.continue_next_requested.connect(
+            self._continue_s7_to_s8
+        )
         self.behavioral_arbitration_page.unexpected_error.connect(
             self._show_unexpected_error
         )
@@ -338,6 +348,9 @@ class MainWindow(QMainWindow):
             self._s8_task_running_changed
         )
         self.behavioral_arbitration_page.task_finished.connect(self._s8_task_finished)
+        self.behavioral_arbitration_page.continue_next_requested.connect(
+            self._continue_s8_to_s9
+        )
         self.results_packaging_page.unexpected_error.connect(
             self._show_unexpected_error
         )
@@ -346,6 +359,9 @@ class MainWindow(QMainWindow):
             self._s9_task_running_changed
         )
         self.results_packaging_page.task_finished.connect(self._s9_task_finished)
+        self.results_packaging_page.continue_next_requested.connect(
+            self._continue_s9_to_s10
+        )
         self.behavioral_review_page.unexpected_error.connect(
             self._show_unexpected_error
         )
@@ -1020,6 +1036,131 @@ class MainWindow(QMainWindow):
         """Continue directly to S2 after success without starting inference."""
 
         self.open_pose_inference(session_root)
+
+    def _continue_session_root(self, page: object) -> Path | None:
+        """Resolve the session root for a session-only Continue handoff."""
+
+        controller = getattr(page, "controller", None)
+        state = getattr(controller, "state", None)
+        root = session_root_for_continue(getattr(state, "session_root", None))
+        if root is not None:
+            return root
+        return session_root_for_continue(self._session_root)
+
+    def _continue_s4_to_s5(self) -> None:
+        """Navigate S4→S5 with shared session only; never starts S5 science."""
+
+        if self.finalization_page.has_running_task or self._hard_navigation_blocked():
+            self.statusBar().showMessage(
+                "Cannot continue while Subsystem 4 is busy."
+            )
+            return
+        root = self._continue_session_root(self.finalization_page)
+        if root is None:
+            self.statusBar().showMessage(
+                "Bind a session before continuing to Subsystem 5."
+            )
+            return
+        self.open_blob_features(root)
+
+    def _continue_s5_to_s6(self) -> None:
+        """Navigate S5→S6 with shared session only; never starts S6 science."""
+
+        if self.blob_features_page.has_running_task or self._hard_navigation_blocked():
+            self.statusBar().showMessage(
+                "Cannot continue while Subsystem 5 is busy."
+            )
+            return
+        root = self._continue_session_root(self.blob_features_page)
+        if root is None:
+            self.statusBar().showMessage(
+                "Bind a session before continuing to Subsystem 6."
+            )
+            return
+        self.open_combined_features(root)
+
+    def _continue_s6_to_s7(self) -> None:
+        """Navigate S6→S7 with shared session only; never starts S7 science."""
+
+        if (
+            self.combined_features_page.has_running_task
+            or self._hard_navigation_blocked()
+        ):
+            self.statusBar().showMessage(
+                "Cannot continue while Subsystem 6 is busy."
+            )
+            return
+        root = self._continue_session_root(self.combined_features_page)
+        if root is None:
+            self.statusBar().showMessage(
+                "Bind a session before continuing to Subsystem 7."
+            )
+            return
+        self.open_behavioral_inference(root)
+
+    def _continue_s7_to_s8(self) -> None:
+        """Navigate S7→S8 with shared session only; never starts S8 science."""
+
+        if (
+            self.behavioral_inference_page.has_running_task
+            or self._hard_navigation_blocked()
+        ):
+            self.statusBar().showMessage(
+                "Cannot continue while Subsystem 7 is busy."
+            )
+            return
+        root = self._continue_session_root(self.behavioral_inference_page)
+        if root is None:
+            self.statusBar().showMessage(
+                "Bind a session before continuing to Subsystem 8."
+            )
+            return
+        self.open_behavioral_arbitration(root)
+
+    def _continue_s8_to_s9(self) -> None:
+        """Navigate S8→S9 with shared session only; never starts S9 science."""
+
+        if (
+            self.behavioral_arbitration_page.has_running_task
+            or self._hard_navigation_blocked()
+        ):
+            self.statusBar().showMessage(
+                "Cannot continue while Subsystem 8 is busy."
+            )
+            return
+        root = self._continue_session_root(self.behavioral_arbitration_page)
+        if root is None:
+            self.statusBar().showMessage(
+                "Bind a session before continuing to Subsystem 9."
+            )
+            return
+        self.open_results_packaging(root)
+
+    def _continue_s9_to_s10(self) -> None:
+        """Navigate S9→S10 Timeline with shared session; never opens a draft."""
+
+        if (
+            self.results_packaging_page.has_running_task
+            or self._hard_navigation_blocked()
+        ):
+            self.statusBar().showMessage(
+                "Cannot continue while Subsystem 9 is busy."
+            )
+            return
+        root = self._continue_session_root(self.results_packaging_page)
+        if root is None:
+            self.statusBar().showMessage(
+                "Bind a session before continuing to Subsystem 10."
+            )
+            return
+        self.open_behavioral_review(root)
+        # Increment A: always land in Detailed Timeline (layout only).
+        try:
+            self.behavioral_review_controller.set_view_mode(VIEW_MODE_TIMELINE)
+        except BehavioralReviewUiError as exc:
+            self.statusBar().showMessage(str(exc))
+        else:
+            self.behavioral_review_page.refresh_from_state()
 
     def _show_s3_from_s2(self, handoff: object) -> None:
         if self._hard_navigation_blocked():

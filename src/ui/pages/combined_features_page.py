@@ -56,6 +56,7 @@ from ui.tasks import (
     format_pipeline_progress,
     format_task_duration,
 )
+from ui.continuity.continue_handoff import CONTINUE_BUTTON_LABELS, continue_enabled
 from ui.workspace.page_binding import request_shared_session
 
 
@@ -66,6 +67,7 @@ class CombinedFeaturesPage(QWidget):
     unexpected_error = Signal(str)
     task_running_changed = Signal(bool)
     task_finished = Signal()
+    continue_next_requested = Signal()
 
     def __init__(
         self,
@@ -251,10 +253,16 @@ class CombinedFeaturesPage(QWidget):
         self.open_output_button.clicked.connect(self._open_output_folder)
         self.apply_settings_button = QPushButton("Apply settings")
         self.apply_settings_button.clicked.connect(self._apply_settings)
+        self.continue_next_button = QPushButton(CONTINUE_BUTTON_LABELS["s6"])
+        self.continue_next_button.setToolTip(
+            "Open Subsystem 7 with this session. Does not start S7 inference."
+        )
+        self.continue_next_button.clicked.connect(self._continue_to_next)
         run_row.addWidget(self.run_button)
         run_row.addWidget(self.cancel_button)
         run_row.addWidget(self.open_output_button)
         run_row.addWidget(self.apply_settings_button)
+        run_row.addWidget(self.continue_next_button)
         run_row.addStretch(1)
 
         status_group = QGroupBox("Processing status")
@@ -1023,6 +1031,12 @@ class CombinedFeaturesPage(QWidget):
             or self.controller.state.last_result is not None
         )
         self.open_output_button.setEnabled(has_output and not busy)
+        self.continue_next_button.setEnabled(
+            continue_enabled(
+                session_root=self.controller.state.session_root,
+                page_busy=busy,
+            )
+        )
         context = self.task_runner.active_context
         extraction_active = (
             self._active_extraction_identity is not None and self.task_runner.is_running
@@ -1037,6 +1051,16 @@ class CombinedFeaturesPage(QWidget):
         self.cancel_button.setEnabled(
             extraction_active and not cancel_requested and not in_publication
         )
+
+    def _continue_to_next(self) -> None:
+        if not self._guard_idle("continue to Subsystem 7"):
+            return
+        if self.controller.state.session_root is None:
+            self.status_message.emit(
+                "Bind a session before continuing to Subsystem 7."
+            )
+            return
+        self.continue_next_requested.emit()
 
     def _guard_idle(self, action: str) -> bool:
         if self.has_running_task:

@@ -59,6 +59,7 @@ from ui.tasks import (
     format_task_duration,
 )
 from ui.widgets.video_frame_view import VideoFrameView
+from ui.continuity.continue_handoff import CONTINUE_BUTTON_LABELS, continue_enabled
 from ui.workspace.page_binding import request_shared_session
 
 _LOGGER = logging.getLogger(__name__)
@@ -77,6 +78,7 @@ class BlobFeaturesPage(QWidget):
     unexpected_error = Signal(str)
     task_running_changed = Signal(bool)
     task_finished = Signal()
+    continue_next_requested = Signal()
 
     def __init__(
         self,
@@ -381,6 +383,11 @@ class BlobFeaturesPage(QWidget):
         self.open_output_button.clicked.connect(self._open_output_folder)
         self.export_qc_overlay_button = QPushButton("Export QC Overlay Video…")
         self.export_qc_overlay_button.clicked.connect(self._open_overlay_qc_export)
+        self.continue_next_button = QPushButton(CONTINUE_BUTTON_LABELS["s5"])
+        self.continue_next_button.setToolTip(
+            "Open Subsystem 6 with this session. Does not start S6 extraction."
+        )
+        self.continue_next_button.clicked.connect(self._continue_to_next)
         actions.addWidget(self.preview_button)
         actions.addWidget(self.preview_bookmarks_button)
         actions.addWidget(self.reset_defaults_button)
@@ -388,6 +395,7 @@ class BlobFeaturesPage(QWidget):
         actions.addWidget(self.cancel_button)
         actions.addWidget(self.open_output_button)
         actions.addWidget(self.export_qc_overlay_button)
+        actions.addWidget(self.continue_next_button)
         actions.addStretch(1)
 
         self.busy_indicator = QProgressBar()
@@ -1685,10 +1693,29 @@ class BlobFeaturesPage(QWidget):
         summary = self.controller.state.summary
         has_eligible_s5 = bool(summary is not None and summary.eligible_runs)
         self.export_qc_overlay_button.setEnabled(has_eligible_s5 and not busy)
+        self.continue_next_button.setEnabled(
+            continue_enabled(
+                session_root=self.controller.state.session_root,
+                page_busy=busy,
+            )
+        )
         multi = self.controller.state.last_multi_preview
         has_multi = multi is not None and bool(multi.items)
         self.multi_prev_button.setEnabled(has_multi and not frame_locked)
         self.multi_next_button.setEnabled(has_multi and not frame_locked)
+
+    def _continue_to_next(self) -> None:
+        if self.has_running_task:
+            self.status_message.emit(
+                "Cannot continue to Subsystem 6 while an S5 task is active."
+            )
+            return
+        if self.controller.state.session_root is None:
+            self.status_message.emit(
+                "Bind a session before continuing to Subsystem 6."
+            )
+            return
+        self.continue_next_requested.emit()
 
     def _emit_running_changed(self) -> None:
         running = self.has_running_task
