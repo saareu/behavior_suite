@@ -157,6 +157,7 @@ class BehavioralReviewPage(QWidget):
     unexpected_error = Signal(str)
     task_running_changed = Signal(bool)
     task_finished = Signal()
+    view_mode_changed = Signal(str)
 
     def __init__(
         self,
@@ -3125,6 +3126,7 @@ class BehavioralReviewPage(QWidget):
             self.status_message.emit(str(exc))
             self._sync_view_mode_controls()
             return
+        self.view_mode_changed.emit(mode)
         self.refresh_from_state()
         if mode == VIEW_MODE_GALLERY:
             self.status_message.emit(

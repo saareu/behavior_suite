@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QTimer
@@ -24,6 +25,12 @@ from ui.controllers.behavioral_arbitration_controller import (
 )
 from ui.controllers.behavioral_inference_controller import BehavioralInferenceController
 from ui.continuity.continue_handoff import session_root_for_continue
+from ui.continuity.resume_context import (
+    ContinuityResumeContext,
+    normalize_s10_workspace,
+    resolve_s10_workspace_for_reopen,
+)
+from ui.continuity.resume_store import ContinuityResumeStore
 from ui.controllers.behavioral_review_controller import (
     VIEW_MODE_TIMELINE,
     BehavioralReviewController,
@@ -57,7 +64,12 @@ from ui.workspace.page_binding import (
 from ui.workspace.selector_bar import WorkspaceSelectorBar
 from ui.workspace.shell_controller import WorkspaceShellController
 from workspace.context import WorkspaceContext
-from workspace.errors import WorkspaceError, WorkspaceNavigationBlocked
+from workspace.errors import (
+    WorkspaceError,
+    WorkspaceNavigationBlocked,
+    WorkspaceValidationError,
+)
+from workspace.policy import ContextChangeRequest
 
 GROUP_DATA_PREPARATION = "data_preparation"
 GROUP_FEATURE_PROCESSING = "feature_processing"
@@ -142,13 +154,17 @@ class MainWindow(QMainWindow):
 
         # D0-D1/D2: one shared WorkspaceContext for the shell (not per-page).
         # W4(c): recent list is loaded remember-only; nothing is auto-activated.
+        # Continuity resume is a separate QSettings payload (also remember-only).
         self.workspace = WorkspaceContext()
+        shell_settings = QSettings("BehaviorSuite", "BehaviorSuite")
         self.workspace_controller = WorkspaceShellController(
             self.workspace,
-            settings=QSettings("BehaviorSuite", "BehaviorSuite"),
+            settings=shell_settings,
             nav_probe=self._workspace_nav_probe,
             parent=self,
         )
+        self._continuity_store = ContinuityResumeStore(shell_settings)
+        self._reopening_last_session = False
         self.workspace_selector = WorkspaceSelectorBar(self.workspace_controller)
 
         self.wizard = PreprocessWizard(controller)
@@ -291,6 +307,7 @@ class MainWindow(QMainWindow):
         self.workspace_controller.status_message.connect(self.statusBar().showMessage)
         self.workspace_controller.workspace_changed.connect(self._on_workspace_changed)
         self.workspace_controller.error_message.connect(self._on_workspace_error)
+        self.workspace_selector.reopen_last_requested.connect(self.reopen_last_session)
         self.pose_page.back_to_s1_requested.connect(self.show_subsystem_1)
         self.pose_page.s3_handoff_requested.connect(self._show_s3_from_s2)
         self.pose_page.unexpected_error.connect(self._show_unexpected_error)
@@ -370,6 +387,9 @@ class MainWindow(QMainWindow):
             self._s10_task_running_changed
         )
         self.behavioral_review_page.task_finished.connect(self._s10_task_finished)
+        self.behavioral_review_page.view_mode_changed.connect(
+            self._on_s10_view_mode_changed
+        )
         self._bind_page_workspace_openers()
         self._apply_group_visibility()
         # Dual-write initial S1 project dir into workspace when present (no science).
@@ -378,6 +398,7 @@ class MainWindow(QMainWindow):
                 self._session_root,
                 require_preprocess=False,
             )
+        self._refresh_continuity_summary()
         self.statusBar().showMessage(
             "Select a workspace above, open a project in S1, or browse a session "
             "in S2–S10. Recent sessions are remember-only (not auto-opened)."
@@ -592,6 +613,7 @@ class MainWindow(QMainWindow):
         self._ensure_group(GROUP_DATA_PREPARATION)
         self.pages.setCurrentWidget(self.wizard)
         self._update_navigation()
+        self._record_continuity_navigation("s1")
 
     def open_pose_inference(self, session_root: object = None) -> None:
         """Open S2 from normal navigation or an explicit same-session handoff."""
@@ -610,6 +632,7 @@ class MainWindow(QMainWindow):
         self.pages.setCurrentWidget(self.pose_page)
         self._update_navigation()
         self.statusBar().showMessage("Subsystem 2 pose inference")
+        self._record_continuity_navigation("s2")
 
     def open_tracking_review(self) -> None:
         """Show the S3 review workspace."""
@@ -621,6 +644,7 @@ class MainWindow(QMainWindow):
         self.pages.setCurrentWidget(self.s3_shell)
         self._update_navigation()
         self.statusBar().showMessage("Subsystem 3 tracking review")
+        self._record_continuity_navigation("s3")
 
     def open_pose_finalization(self, session_root: object = None) -> None:
         """Show the S4 finalization workspace for the current or provided session."""
@@ -639,6 +663,7 @@ class MainWindow(QMainWindow):
         self.pages.setCurrentWidget(self.s4_shell)
         self._update_navigation()
         self.statusBar().showMessage("Subsystem 4 pose finalization")
+        self._record_continuity_navigation("s4")
 
     def open_blob_features(self, session_root: object = None) -> None:
         """Show S5 video / blob feature workspace (Feature Processing group)."""
@@ -658,6 +683,7 @@ class MainWindow(QMainWindow):
         self._last_feature_page = "s5"
         self._update_navigation()
         self.statusBar().showMessage("Subsystem 5 video / blob feature extraction")
+        self._record_continuity_navigation("s5")
 
     def open_combined_features(self, session_root: object = None) -> None:
         """Show S6 combined-feature workspace (Feature Processing group)."""
@@ -677,6 +703,7 @@ class MainWindow(QMainWindow):
         self._last_feature_page = "s6"
         self._update_navigation()
         self.statusBar().showMessage("Subsystem 6 combined pose & video features")
+        self._record_continuity_navigation("s6")
 
     def open_behavioral_inference(self, session_root: object = None) -> None:
         """Show S7 behavioral-inference workspace (Behavioral Inference group)."""
@@ -696,6 +723,7 @@ class MainWindow(QMainWindow):
         self._last_behavior_page = "s7"
         self._update_navigation()
         self.statusBar().showMessage("Subsystem 7 behavioral inference")
+        self._record_continuity_navigation("s7")
 
     def open_behavioral_arbitration(self, session_root: object = None) -> None:
         """Show S8 behavioral-arbitration workspace (Behavioral Inference group)."""
@@ -715,6 +743,7 @@ class MainWindow(QMainWindow):
         self._last_behavior_page = "s8"
         self._update_navigation()
         self.statusBar().showMessage("Subsystem 8 behavioral arbitration")
+        self._record_continuity_navigation("s8")
 
     def open_results_packaging(self, session_root: object = None) -> None:
         """Show S9 results-packaging workspace (Behavioral Results & Review group)."""
@@ -734,6 +763,7 @@ class MainWindow(QMainWindow):
         self._last_results_page = "s9"
         self._update_navigation()
         self.statusBar().showMessage("Subsystem 9 results packaging & export")
+        self._record_continuity_navigation("s9")
 
     def open_behavioral_review(self, session_root: object = None) -> None:
         """Show S10 behavioral-review workspace (Behavioral Results & Review group)."""
@@ -756,6 +786,7 @@ class MainWindow(QMainWindow):
         self._last_results_page = "s10"
         self._update_navigation()
         self.statusBar().showMessage("Subsystem 10 behavioral review & editing")
+        self._record_continuity_navigation("s10")
 
     def _ensure_group(self, group: str) -> None:
         if self._active_group == group:
@@ -911,6 +942,343 @@ class MainWindow(QMainWindow):
         finally:
             self._syncing_workspace_session = False
         self.statusBar().showMessage(self.workspace_controller.status_line())
+        # Persist Continuity only after a successful bind (never on failed open).
+        if not self._reopening_last_session and self.workspace.analysis_target is not None:
+            self._record_continuity_after_successful_bind()
+
+    def _current_continuity_subsystem(self) -> str:
+        """Map the visible page to a Continuity subsystem id."""
+
+        current = self.pages.currentWidget()
+        if current is self.wizard:
+            return "s1"
+        if current is self.pose_page:
+            return "s2"
+        if current is self.s3_shell or current is self.review_page:
+            return "s3"
+        if current is self.s4_shell or current is self.finalization_page:
+            return "s4"
+        if current is self.blob_features_page:
+            return "s5"
+        if current is self.combined_features_page:
+            return "s6"
+        if current is self.behavioral_inference_page:
+            return "s7"
+        if current is self.behavioral_arbitration_page:
+            return "s8"
+        if current is self.results_packaging_page:
+            return "s9"
+        if current is self.behavioral_review_page:
+            return "s10"
+        return "s1"
+
+    def _refresh_continuity_summary(self) -> None:
+        saved = self._continuity_store.load()
+        summary = saved.compact_summary() if saved is not None else None
+        self.workspace_selector.set_continuity_summary(summary)
+
+    def _record_continuity_navigation(self, subsystem: str) -> None:
+        """Write Continuity after a successful subsystem open (identity + page)."""
+
+        if self._reopening_last_session:
+            return
+        entry = self.workspace.remember_current()
+        if entry is None:
+            return
+        previous = self._continuity_store.load()
+        s10_workspace = None
+        if subsystem == "s10":
+            s10_workspace = normalize_s10_workspace(
+                self.behavioral_review_controller.state.view_mode
+            )
+        context = ContinuityResumeContext.from_recent_entry(
+            entry,
+            last_subsystem=subsystem,
+            s10_workspace=s10_workspace,
+            previous=previous,
+        )
+        self._continuity_store.save(context)
+        self._refresh_continuity_summary()
+
+    def _record_continuity_after_successful_bind(self) -> None:
+        """Update Continuity identity after bind; never mix foreign navigation state."""
+
+        entry = self.workspace.remember_current()
+        if entry is None:
+            return
+        previous = self._continuity_store.load()
+        if previous is not None and previous.same_session_as(entry):
+            subsystem = previous.last_subsystem
+            s10_workspace = previous.s10_workspace
+        else:
+            subsystem = self._current_continuity_subsystem()
+            s10_workspace = None
+            if subsystem == "s10":
+                s10_workspace = normalize_s10_workspace(
+                    self.behavioral_review_controller.state.view_mode
+                )
+        context = ContinuityResumeContext.from_recent_entry(
+            entry,
+            last_subsystem=subsystem,
+            s10_workspace=s10_workspace,
+            previous=previous if previous is not None and previous.same_session_as(entry) else None,
+        )
+        self._continuity_store.save(context)
+        self._refresh_continuity_summary()
+
+    def _on_s10_view_mode_changed(self, mode: str) -> None:
+        """Persist layout-only S10 workspace when Continuity session still matches."""
+
+        if self._reopening_last_session:
+            return
+        normalized = normalize_s10_workspace(mode)
+        if normalized is None:
+            return
+        entry = self.workspace.remember_current()
+        if entry is None:
+            return
+        previous = self._continuity_store.load()
+        if previous is not None and not previous.same_session_as(entry):
+            # Do not attach this session's view mode onto another session's record.
+            return
+        context = ContinuityResumeContext.from_recent_entry(
+            entry,
+            last_subsystem="s10",
+            s10_workspace=normalized,
+            previous=previous,
+        )
+        self._continuity_store.save(context)
+        self._refresh_continuity_summary()
+
+    def reopen_last_session(self) -> None:
+        """Explicit Continuity reopen: restore session + subsystem; never science."""
+
+        if self._hard_navigation_blocked():
+            QMessageBox.information(
+                self,
+                "Workspace switch blocked",
+                "Cannot reopen the last session while Subsystem 2 or 4 is busy.",
+            )
+            return
+
+        saved = self._continuity_store.load()
+        if saved is None:
+            QMessageBox.information(
+                self,
+                "No Continuity resume",
+                "No valid last-session Continuity record is available. "
+                "Use Browse… or Open recent to recover.",
+            )
+            return
+
+        prior_root = self.workspace.discovery_root
+        prior_session_id = self.workspace.session_id
+        prior_page = self.pages.currentWidget()
+        prior_group = self._active_group
+        prior_view_mode = self.behavioral_review_controller.state.view_mode
+
+        entry = saved.to_recent_entry()
+        proposal = self.workspace.propose_restore(entry, require_paths_ok=True)
+        if proposal is None:
+            QMessageBox.warning(
+                self,
+                "Cannot reopen last session",
+                f"Saved Continuity session is missing or incomplete:\n"
+                f"{saved.session_root}\n\n"
+                "Use Browse… or Open recent to recover. Continuity was not applied.",
+            )
+            return
+
+        self._reopening_last_session = True
+        reopen_succeeded = False
+        try:
+            try:
+                self.workspace_controller.activate_recent(entry)
+            except WorkspaceNavigationBlocked as exc:
+                QMessageBox.information(self, "Workspace switch blocked", str(exc))
+                return
+            except WorkspaceValidationError as exc:
+                QMessageBox.warning(self, "Cannot reopen last session", str(exc))
+                self._restore_workspace_after_failed_reopen(
+                    prior_root=prior_root,
+                    prior_session_id=prior_session_id,
+                    prior_page=prior_page,
+                    prior_group=prior_group,
+                    prior_view_mode=prior_view_mode,
+                )
+                return
+            except WorkspaceError as exc:
+                QMessageBox.warning(self, "Cannot reopen last session", str(exc))
+                self._restore_workspace_after_failed_reopen(
+                    prior_root=prior_root,
+                    prior_session_id=prior_session_id,
+                    prior_page=prior_page,
+                    prior_group=prior_group,
+                    prior_view_mode=prior_view_mode,
+                )
+                return
+
+            try:
+                root = self.workspace.discovery_root or saved.discovery_root
+                self._open_continuity_subsystem(saved.last_subsystem, root)
+                if saved.last_subsystem == "s10":
+                    mode = resolve_s10_workspace_for_reopen(saved.s10_workspace)
+                    try:
+                        self.behavioral_review_controller.set_view_mode(mode)
+                    except BehavioralReviewUiError:
+                        self.behavioral_review_controller.set_view_mode(
+                            VIEW_MODE_TIMELINE
+                        )
+                    self.behavioral_review_page.refresh_from_state()
+            except Exception as exc:  # noqa: BLE001 - reopen must fail closed
+                QMessageBox.warning(self, "Cannot reopen last session", str(exc))
+                self._restore_workspace_after_failed_reopen(
+                    prior_root=prior_root,
+                    prior_session_id=prior_session_id,
+                    prior_page=prior_page,
+                    prior_group=prior_group,
+                    prior_view_mode=prior_view_mode,
+                )
+                return
+
+            self.statusBar().showMessage(
+                f"Reopened last session into {saved.last_subsystem.upper()} "
+                f"({saved.display_name})."
+            )
+            reopen_succeeded = True
+        finally:
+            self._reopening_last_session = False
+            # Persist only after a successful reopen pairing.
+            if reopen_succeeded and self.workspace.analysis_target is not None:
+                self._record_continuity_navigation(saved.last_subsystem)
+
+    def _open_continuity_subsystem(self, subsystem: str, root: Path) -> None:
+        """Open a Continuity destination through existing MainWindow open methods."""
+
+        if subsystem == "s1":
+            self._remember_session(root)
+            self.show_subsystem_1()
+            return
+        if subsystem == "s2":
+            self.open_pose_inference(root)
+            return
+        if subsystem == "s3":
+            self._remember_session(root)
+            self.open_tracking_review()
+            return
+        if subsystem == "s4":
+            self.open_pose_finalization(root)
+            return
+        if subsystem == "s5":
+            self.open_blob_features(root)
+            return
+        if subsystem == "s6":
+            self.open_combined_features(root)
+            return
+        if subsystem == "s7":
+            self.open_behavioral_inference(root)
+            return
+        if subsystem == "s8":
+            self.open_behavioral_arbitration(root)
+            return
+        if subsystem == "s9":
+            self.open_results_packaging(root)
+            return
+        if subsystem == "s10":
+            self.open_behavioral_review(root)
+            return
+        # Unsupported / unexpected payload already filtered at load; land safely.
+        self.open_pose_finalization(root)
+
+    def _restore_workspace_after_failed_reopen(
+        self,
+        *,
+        prior_root: Path | None,
+        prior_session_id: str | None,
+        prior_page: QWidget | None,
+        prior_group: str,
+        prior_view_mode: str,
+    ) -> None:
+        """Restore the pre-reopen workspace after a partial Continuity activate.
+
+        Page discovery often soft-locks immediately after ``activate_recent``;
+        recovery therefore bypasses soft-nav while still respecting hard locks.
+        Continuity persistence remains untouched (caller keeps
+        ``_reopening_last_session`` set through this path).
+        """
+
+        if prior_root is None and prior_session_id is None:
+            return
+        if (
+            self.workspace.discovery_root == prior_root
+            and self.workspace.session_id == prior_session_id
+        ):
+            return
+
+        restored = False
+        if prior_root is not None and prior_root.is_dir():
+            hard_locked, _soft, has_draft = self._workspace_nav_probe()
+            if hard_locked:
+                self.statusBar().showMessage(
+                    "Reopen failed; could not restore the previous workspace "
+                    "while a hard-locked task is running."
+                )
+            else:
+                try:
+                    # Soft-nav bypass is scoped to reopen recovery only.
+                    self.workspace.open_session_path(
+                        prior_root,
+                        require_preprocess=False,
+                        register_ephemeral=True,
+                        persist=False,
+                        request=ContextChangeRequest(
+                            kind="session",
+                            hard_locked=False,
+                            page_task_running=False,
+                            has_open_s10_draft=has_draft,
+                        ),
+                    )
+                    restored = (
+                        self.workspace.discovery_root == prior_root
+                        or (
+                            prior_session_id is not None
+                            and self.workspace.session_id == prior_session_id
+                        )
+                    )
+                except WorkspaceError as exc:
+                    self.statusBar().showMessage(
+                        "Reopen failed; could not restore the previous "
+                        f"workspace: {exc}"
+                    )
+
+        if prior_group:
+            self._ensure_group(prior_group)
+        if prior_page is not None:
+            self.pages.setCurrentWidget(prior_page)
+        # Soft-busy discovery from the aborted activate can skip ordinary page
+        # sync; force the restored root onto the prior visible page.
+        if restored and prior_root is not None:
+            self._session_root = prior_root
+            bind_page = prior_page
+            if bind_page is self.s4_shell:
+                bind_page = self.finalization_page
+            if bind_page is self.s3_shell or bind_page is self.review_page:
+                with contextlib.suppress(Exception):
+                    self.review_page.open_project(prior_root)
+            elif bind_page is not None and hasattr(bind_page, "set_session"):
+                with contextlib.suppress(Exception):
+                    bind_page.set_session(prior_root)  # type: ignore[attr-defined]
+                    if hasattr(bind_page, "refresh_from_state"):
+                        bind_page.refresh_from_state()  # type: ignore[attr-defined]
+        mode = normalize_s10_workspace(prior_view_mode) or VIEW_MODE_TIMELINE
+        with contextlib.suppress(BehavioralReviewUiError):
+            self.behavioral_review_controller.set_view_mode(mode)
+            self.behavioral_review_page.refresh_from_state()
+        self._update_navigation()
+        if restored:
+            self.statusBar().showMessage(
+                "Reopen failed; previous workspace selection was preserved."
+            )
 
     def _sync_bound_pages_to_discovery_root(self, root: Path | None) -> None:
         """Invalidate or refresh previously bound pages for the shared target."""
@@ -1161,6 +1529,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(str(exc))
         else:
             self.behavioral_review_page.refresh_from_state()
+            self._record_continuity_navigation("s10")
 
     def _show_s3_from_s2(self, handoff: object) -> None:
         if self._hard_navigation_blocked():

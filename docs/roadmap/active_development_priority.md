@@ -6,9 +6,10 @@
 accepted and integrated from baseline
 `36e7397756d3fbb4e47a76df83b193c3dc445b0e` (on top of prior Sprint 5D.1 + 5B
 integration). Product Quality Sprint 4 **Increment A** (session-preserving
-Continue S4→S10) is accepted and integrated on this baseline.  
+Continue S4→S10) and **Increment B** (explicit Reopen last session) are
+accepted and integrated on this track.  
 **Active product-quality track:** Product Quality Sprint 4 — Workflow Continuity
-& Resume (Increment A accepted; **Increment B** next).
+& Resume (Increments A–B accepted/integrated; **Increment C** next).
 
 ---
 
@@ -19,7 +20,7 @@ Continue S4→S10) is accepted and integrated on this baseline.
 | Product Quality Sprint 1 | Complete |
 | Product Quality Sprint 2 | Complete |
 | Product Quality Sprint 3 | Complete and accepted |
-| Product Quality Sprint 4 | **Active development priority** — Increment A accepted/integrated; Increment B next; Increment C holds human operator acceptance |
+| Product Quality Sprint 4 | **Active development priority** — Increments A–B accepted/integrated; Increment C next (human/operator Continuity acceptance) |
 | Product Quality Sprint 5 | Planned after Sprint 4 (scope recovered; architecture not finalized) |
 | S10 Bulk Review development detour | Integrated |
 | S10 posture | Field validation and maintenance |
@@ -56,8 +57,11 @@ Continuity & Resume**:
   [`product_quality_sprint_4_workflow_continuity.md`](product_quality_sprint_4_workflow_continuity.md)
 - **Increment A accepted and integrated** (session-only Continue S4→S10;
   Session E automated traversal passed; optional run-id hints deferred).
-- **Next planned increment: Increment B** (explicit Reopen last session).
-- Human / operator Continuity acceptance remains **Increment C**.
+- **Increment B accepted and integrated** (explicit Reopen last session;
+  Continuity QSettings; failure-safety correction for partial
+  `activate_recent` recovery; Session E restart/reopen smoke passed).
+- **Next planned increment: Increment C** (cross-subsystem integration +
+  human/operator Continuity acceptance).
 - Known Qt native aborts remain unresolved disclosed debt (including the
   aborted `test_open_in_editor_and_conflict_navigate_to_timeline` run —
   not classified as passed).
@@ -129,11 +133,11 @@ separate maintenance authorization says otherwise.
 ## Explicit non-goals of this checkpoint
 
 - Do not claim remaining Sprint 5C functional human GUI workflow tests passed.
-- Do not begin Product Quality Sprint 4 Increment B from this note alone.
+- Do not begin Product Quality Sprint 4 Increment C from this note alone.
 - Do not begin Product Quality Sprint 5 implementation from this note.
 - Do not create a release tag from this note.
 - Do not mark the entire Bulk Review MVP or S10 complete from layout acceptance,
-  Sprint 5B laboratory API acceptance, or Sprint 4 Increment A alone.
+  Sprint 5B laboratory API acceptance, or Sprint 4 Increments A–B alone.
 - Do not modify scientific artifacts or CSV exports as part of this priority
   update.
 - Do not relax the accepted crop-safety policy without separate evidence and

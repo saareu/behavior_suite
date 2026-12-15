@@ -1,14 +1,14 @@
 # Product Quality Sprint 4 — Workflow Continuity & Resume
 
 **Status:** Architecture accepted (Phase 0 + amendments); **Increment A accepted
-and integrated**. Increment B is the next planned increment.  
+and integrated**; **Increment B accepted and integrated**.  
 **Date:** 2026-12-15  
-**Baseline (Increment A):** `e1976c5894feed33b7727df643daaa5971bd12c6`  
+**Baseline (Increment B):** `71af976750e0489077a0e98bada34b79fb7e7acf`  
 **Scope:** Continue navigation S4→S10 and explicit Reopen last session only.  
 **Authority:** Recovered original post-C3 audit scope; Phase 0 Continuity design and
 four amendments accepted; Decision 6 authorizes this binding roadmap document;
-Increment A implementation authorized, architecturally accepted, and integrated
-against the verified baseline above.  
+Increment A accepted/integrated; Increment B accepted/integrated against the
+verified baseline above after focused failure-safety verification.  
 **Related:** [`active_development_priority.md`](active_development_priority.md),
 [`d0_workspace_architecture.md`](d0_workspace_architecture.md),
 [`product_quality_sprint_3_closure_review.md`](product_quality_sprint_3_closure_review.md),
@@ -16,8 +16,7 @@ against the verified baseline above.
 
 Do **not** mark the S10 Bulk Review MVP complete. Do **not** begin Product
 Quality Sprint 5 implementation from this document. Do **not** begin
-Increment B from this acceptance note alone without separate implementation
-authorization.
+Increment C without separate implementation authorization.
 
 ---
 
@@ -257,6 +256,66 @@ are not Increment A blockers and are not Continuity acceptance evidence.
 | Tests | Restart simulation: no auto-open; explicit reopen restores session+page; missing path fails closed; stale run hint cleared; no draft/WriterLock |
 | Acceptance | Matches Continuity acceptance from the post-C3 / reassessment gate |
 
+**Increment B status: accepted and integrated** against baseline
+`71af976750e0489077a0e98bada34b79fb7e7acf`.
+
+| Validation | Outcome |
+| --- | --- |
+| Focused Continuity reopen suite (`tests/ui/test_continuity_reopen_last_session.py`) | **22 passed** |
+| Failure-safety fault injection (`tests/ui/test_continuity_reopen_failure_safety.py`) | **4 passed** — before D0; after D0 before destination; mid destination open; partial `activate_recent` |
+| Combined Continuity A+B suites (reopen + failure-safety + Continue) | **37 passed**, process exit **0** |
+| Session E restart/reopen smoke | **Passed** (`test_session_e_restart_reopen_smoke`) |
+| UI screenshot | `_pq_sprint4_increment_b_reopen_ui.png` — path is `C:/behavior_suite/test_cases/E_full_session_integration` only (no private lab paths) |
+| Scientific processing / draft / WriterLock | No science module changes; reopen/Continue spies confirm no runner/draft launch |
+| Optional run-id hints | **Still deferred** (not in Increment B) |
+| Human / operator Continuity acceptance | Remains **Increment C** |
+| Next planned increment | **Increment C** — cross-subsystem integration + operator acceptance |
+| Qt teardown debt | Preserved / unresolved (some GUI suites may still exit **-1073740791** after pass) |
+| S10 Bulk Review MVP / remaining functional human acceptance | **Not complete**; not claimed by Increment B |
+
+#### Failure-safety evidence (pre-integration correction)
+
+Fault injection demonstrated that best-effort recovery after a partial
+`activate_recent` mutation could silently fail: page discovery soft-locked
+immediately after D0 activate, so restoring the prior workspace via
+`open_session_path` was blocked and suppressed, leaving WorkspaceContext /
+bound page on the Continuity target while Continuity itself was correctly
+left untouched. Destination-open failures after a successful D0 activate were
+also uncaught and did not invoke recovery.
+
+**Smallest correction applied (no transaction framework):**
+
+1. Catch destination-open failures after D0 activate and invoke the same
+   fail-closed restore path (Continuity still written only on full success).
+2. Reopen recovery restores the prior root with a soft-nav bypass
+   (`page_task_running=False`) while still respecting hard locks.
+3. Force-rebind the prior visible page onto the restored root so soft-busy
+   sync skips cannot leave the active subsystem bound to the aborted target.
+
+**Actual limitations retained:**
+
+- Ephemeral legacy catalogs remint `session_id` on reopen; durable identity is
+  the session/discovery root. Continuity is rewritten with `remember_current()`
+  only after a fully successful reopen.
+- Hard-locked S2/S4 still blocks both reopen and recovery.
+- No general multi-step transaction / rollback framework was introduced.
+- Qt native teardown aborts remain disclosed debt; S10 functional human
+  acceptance remains open.
+
+#### Accepted minimal persistence decisions (Increment B)
+
+| Decision | Resolution |
+| --- | --- |
+| QSettings key / schema | `workspace/continuity_resume_v1` / `continuity_resume_v1` — separate from `RecentTargetEntry` / `workspace/recent_targets_v1` |
+| Persisted fields | Session identity + required roots (`project_id`, `session_id`, optional `subsession_id`, `analysis_target_id`, `project_root`, `session_root`, `discovery_root`, `display_name`, optional `catalog_path`); `last_subsystem` (`s1`–`s10`); optional `s10_workspace` (`timeline` / `gallery` / `bulk_review` / `publish_export`); `updated_utc` |
+| Explicitly not persisted | Scientific run-id hints; draft identity / WriterLock; journal; pending scientific ops; gallery filters; arbitrary widget state |
+| Update triggers | Successful session bind (identity; keep subsystem when same session, else current page); successful `open_*` / S1 navigation; valid S10 view-mode changes for the matching session. Never overwrite a valid Continuity record from a failed/blocked open. |
+| Reopen UX placement | Existing `WorkspaceSelectorBar` session-selection row: **Reopen last session** button beside **Open recent**, plus compact “Last session: …” summary. No separate startup screen. |
+| Restore path | Validate Continuity → `propose_restore` → `activate_recent` (`restore_selection`) → existing `MainWindow.open_*` → ordinary destination discovery → S10 workspace restore or Detailed Timeline fallback |
+| Startup | W4(c) preserved: Continuity is remember-only; launch never auto-activates |
+| Failure | Missing/malformed/unsupported payload → treat as absent; missing roots → existing-style warning + Browse/Open recent recovery; failed reopen restores prior workspace (soft-nav bypass + force page rebind after partial D0 activate; Continuity written only on full success); hard-nav locks respected |
+| Science / S10 safety | Reopen never starts runners, never opens automated S10 packages, never acquires draft/WriterLock |
+
 ### Increment C — Cross-subsystem integration + operator acceptance
 
 | Item | Plan |
@@ -326,18 +385,21 @@ No hard dependency on Product Quality Sprint 5.
 
 ---
 
-## Implementation-facing decisions (settled for Increment A)
+## Implementation-facing decisions (settled for Increment A / B)
 
 | Decision | Resolution | Applies |
 | --- | --- | --- |
 | S4→S5 Continue enablement | Available whenever a valid session is bound and S4 is idle. Completed S4 output is **not** required. S5 remains scientifically independent of S4. | Increment A |
 | S9→S10 landing workspace | Always land in **Detailed Timeline** (layout only; no draft / WriterLock). | Increment A |
 | Continuity transfer mode for A | **Session-only** context transfer. Defer optional run-id hints; do not introduce their persistence or selection machinery in Increment A. | Increment A |
-| Reopen last session UX placement | Place in the existing session-selection interface during Increment B (relationship to “Open recent” resolved then). | Increment B |
+| Reopen last session UX placement | In the existing `WorkspaceSelectorBar` beside **Open recent**, with a compact Continuity summary label. Keep Browse / Open recent unchanged. No separate startup screen. | Increment B |
+| Continuity persistence payload | Separate versioned QSettings record `workspace/continuity_resume_v1`; identity roots + last subsystem + optional S10 workspace only. | Increment B |
+| Continuity transfer mode for B | Still **session-only** for reopen. Optional run-id hints remain deferred. | Increment B |
+| Invalid S10 workspace on reopen | Fall back to **Detailed Timeline**. | Increment B |
 
 Previously settled for this design lock:
 
 - Separate Continuity QSettings payload; keep `RecentTargetEntry` free of run ids.
-- Session-only default transfer; optional run-id hints with revalidation (post-A).
+- Session-only default transfer; optional run-id hints with revalidation (post-A/B).
 - Increment boundaries A → B → C as above.
 - Binding roadmap documentation authorized (Decision 6).

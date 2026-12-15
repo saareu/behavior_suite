@@ -34,6 +34,7 @@ class WorkspaceSelectorBar(QWidget):
     """Browse / open / register / recent / rebind controls for shared workspace."""
 
     session_activated = Signal(object)  # Path | None discovery root
+    reopen_last_requested = Signal()
 
     def __init__(
         self,
@@ -62,6 +63,18 @@ class WorkspaceSelectorBar(QWidget):
         self._rebind_button = QPushButton("Rebind…")
         self._rebind_button.setToolTip("Relocate a missing registered session path")
         self._open_recent_button = QPushButton("Open recent")
+        self._reopen_last_button = QPushButton("Reopen last session")
+        self._reopen_last_button.setToolTip(
+            "Explicit Continuity restore of the last session and subsystem "
+            "(never auto-runs at launch)"
+        )
+        self._continuity_summary = QLabel("Last session: none")
+        self._continuity_summary.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        self._continuity_summary.setToolTip(
+            "Saved Continuity resume target (remember-only until Reopen)"
+        )
         self._clear_button = QPushButton("Clear")
 
         row = QHBoxLayout(self)
@@ -69,12 +82,14 @@ class WorkspaceSelectorBar(QWidget):
         row.addWidget(QLabel("Workspace"))
         row.addWidget(self._recent, 1)
         row.addWidget(self._open_recent_button)
+        row.addWidget(self._reopen_last_button)
         row.addWidget(self._browse_button)
         row.addWidget(self._register_button)
         row.addWidget(self._rescan_button)
         row.addWidget(self._rebind_button)
         row.addWidget(self._clear_button)
         row.addWidget(self._busy)
+        row.addWidget(self._continuity_summary, 1)
         row.addWidget(self._status, 2)
 
         self._browse_button.clicked.connect(self._on_browse)
@@ -82,6 +97,7 @@ class WorkspaceSelectorBar(QWidget):
         self._rescan_button.clicked.connect(self._on_rescan)
         self._rebind_button.clicked.connect(self._on_rebind)
         self._open_recent_button.clicked.connect(self._on_open_recent)
+        self._reopen_last_button.clicked.connect(self.reopen_last_requested.emit)
         self._clear_button.clicked.connect(self._on_clear)
 
         self._controller.workspace_changed.connect(self._on_workspace_changed)
@@ -93,6 +109,7 @@ class WorkspaceSelectorBar(QWidget):
 
         self.refresh_recent()
         self._refresh_status()
+        self.set_continuity_summary(None)
 
     def refresh_recent(self) -> None:
         self._recent.blockSignals(True)
@@ -102,6 +119,17 @@ class WorkspaceSelectorBar(QWidget):
             label = self._format_recent(entry)
             self._recent.addItem(label, entry)
         self._recent.blockSignals(False)
+
+    def set_continuity_summary(self, summary: str | None) -> None:
+        """Show the compact Continuity resume summary next to Open recent."""
+
+        text = (summary or "").strip()
+        if text:
+            self._continuity_summary.setText(f"Last session: {text}")
+            self._reopen_last_button.setEnabled(not self._controller.is_background_busy)
+        else:
+            self._continuity_summary.setText("Last session: none")
+            self._reopen_last_button.setEnabled(False)
 
     def _format_recent(self, entry: RecentTargetEntry) -> str:
         missing = not entry.session_root.is_dir()
@@ -123,6 +151,12 @@ class WorkspaceSelectorBar(QWidget):
         self._browse_button.setEnabled(not busy)
         self._register_button.setEnabled(not busy)
         self._open_recent_button.setEnabled(not busy)
+        # Preserve Continuity availability: enable only when a summary is present.
+        has_continuity = self._continuity_summary.text() not in {
+            "",
+            "Last session: none",
+        }
+        self._reopen_last_button.setEnabled(bool(has_continuity) and not busy)
         self._clear_button.setEnabled(not busy)
 
     def _on_workspace_changed(self, _snap: object) -> None:
