@@ -1,15 +1,15 @@
 # Active Development Priority
 
-**Date:** 2026-12-15  
-**Roadmap baseline:** `e1976c5894feed33b7727df643daaa5971bd12c6`  
+**Date:** 2026-12-17  
+**Roadmap baseline:** `3403c1359b70e397ac9d6afd41a642ea0413b89e`  
 **Integration note:** S10 four-workspace layout + Detailed Timeline UX remain
 accepted and integrated from baseline
 `36e7397756d3fbb4e47a76df83b193c3dc445b0e` (on top of prior Sprint 5D.1 + 5B
-integration). Product Quality Sprint 4 **Increment A** (session-preserving
-Continue S4→S10) and **Increment B** (explicit Reopen last session) are
-accepted and integrated on this track.  
-**Active product-quality track:** Product Quality Sprint 4 — Workflow Continuity
-& Resume (Increments A–B accepted/integrated; **Increment C** next).
+integration). Product Quality Sprint 4 Increments A–C and the presentation-only
+S10 workspace geometry correction are accepted and integrated on this track.  
+**Active product-quality track:** none started. Product Quality Sprint 4 is
+**complete and accepted**. Product Quality Sprint 5 remains planned and is
+**not started**.
 
 ---
 
@@ -20,8 +20,8 @@ accepted and integrated on this track.
 | Product Quality Sprint 1 | Complete |
 | Product Quality Sprint 2 | Complete |
 | Product Quality Sprint 3 | Complete and accepted |
-| Product Quality Sprint 4 | **Active development priority** — Increments A–B accepted/integrated; Increment C next (human/operator Continuity acceptance) |
-| Product Quality Sprint 5 | Planned after Sprint 4 (scope recovered; architecture not finalized) |
+| Product Quality Sprint 4 | **Complete and accepted** — Increments A–C integrated; S10 geometry correction accepted as presentation-only |
+| Product Quality Sprint 5 | Planned after Sprint 4; **not started** (scope recovered; architecture not finalized) |
 | S10 Bulk Review development detour | Integrated |
 | S10 posture | Field validation and maintenance |
 | S10 remaining functional human acceptance | **Open** |
@@ -44,13 +44,13 @@ accepted and integrated on this track.
 
 ## Priority decision
 
-Product Quality Sprints 1–3 are complete. The S10 Bulk Review development
+Product Quality Sprints 1–4 are complete. The S10 Bulk Review development
 detour is integrated. S10 is in **field validation and maintenance**; remaining
 functional human GUI acceptance obligations stay explicitly **open**. Do **not**
 mark the entire Bulk Review MVP complete.
 
-**Active development priority** is **Product Quality Sprint 4 — Workflow
-Continuity & Resume**:
+**Product Quality Sprint 4 — Workflow Continuity & Resume** is **complete and
+accepted**:
 
 - Architecture accepted (Phase 0 design + four amendments).
 - Binding roadmap:
@@ -60,14 +60,20 @@ Continuity & Resume**:
 - **Increment B accepted and integrated** (explicit Reopen last session;
   Continuity QSettings; failure-safety correction for partial
   `activate_recent` recovery; Session E restart/reopen smoke passed).
-- **Next planned increment: Increment C** (cross-subsystem integration +
-  human/operator Continuity acceptance).
+- **Increment C accepted and integrated** (cross-subsystem verification;
+  researcher desktop Continuity acceptance).
+- **S10 workspace geometry correction accepted** as presentation-only
+  maintenance so the four-workspace layout fits the allocated window.
 - Known Qt native aborts remain unresolved disclosed debt (including the
   aborted `test_open_in_editor_and_conflict_navigate_to_timeline` run —
   not classified as passed).
+- Optional Continuity run-id hints remain **deferred**.
+- S10 Bulk Review minimum-height constraint on smaller screens remains a
+  disclosed limitation.
 
 **Product Quality Sprint 5** (Discovery cost & UI consistency) is planned after
-Sprint 4. Scope recovered; implementation architecture not finalized:
+Sprint 4. Scope recovered; implementation architecture not finalized. Do **not**
+begin Sprint 5 implementation from this note:
 
 - [`product_quality_sprint_5_discovery_and_ui_consistency.md`](product_quality_sprint_5_discovery_and_ui_consistency.md)
 
@@ -113,34 +119,37 @@ Preserve these open obligations; this priority update does not close them:
 
 ---
 
-## Disclosed technical debt (not Product Quality Sprint 4 scope)
+## Disclosed technical debt and remaining limitations
 
 | Item | Classification |
 | --- | --- |
-| Native Windows/Qt teardown aborts | Residual harness noise; lab desktop shutdown still unverified |
+| S10 Bulk Review minimum-height constraint on smaller screens | Bulk min height **843** (higher with discovery expanded); cannot realize a 768-tall Bulk window |
+| Native Windows/Qt teardown aborts | Residual harness noise; lab desktop shutdown still unverified; do not classify aborting runs as passed |
 | Soft-shutdown / intermittent abort | Accepted limitations / risks after PQ1–3 + S10 async |
+| Deferred optional Continuity run-ID hints | Approved later add-on; Sprint 4 Continuity remains session-only |
+| Outstanding S10 Bulk Review functional human acceptance | Open obligation, not a closed defect |
 | Atomic replace on Windows/NAS | Demonstrated intermittent I/O flake; not proven scientific corruption |
 | WriterLock multi-host | Accepted single-writer limitation; multi-host redesign deferred |
 | Historical timestamp compatibility | Narrow S9 discovery-sort workaround accepted; not PQ5 scaling |
 | E-session performance | Demonstrated API timings; GUI E-scale responsiveness unverified |
-| Remaining S10 functional human acceptance | Open obligation, not a closed defect |
 
-Do **not** fold these items into Product Quality Sprint 4 Continuity unless a
-separate maintenance authorization says otherwise.
+Do **not** fold these items into a new Product Quality Sprint unless a
+separate authorization says otherwise.
 
 ---
 
 ## Explicit non-goals of this checkpoint
 
 - Do not claim remaining Sprint 5C functional human GUI workflow tests passed.
-- Do not begin Product Quality Sprint 4 Increment C from this note alone.
 - Do not begin Product Quality Sprint 5 implementation from this note.
 - Do not create a release tag from this note.
 - Do not mark the entire Bulk Review MVP or S10 complete from layout acceptance,
-  Sprint 5B laboratory API acceptance, or Sprint 4 Increments A–B alone.
+  Sprint 5B laboratory API acceptance, Sprint 4 Continuity closure, or the S10
+  geometry correction.
 - Do not modify scientific artifacts or CSV exports as part of this priority
   update.
 - Do not relax the accepted crop-safety policy without separate evidence and
   approval.
 - Do not implement alternate-root GUI support from this note.
 - Do not classify Qt native-abort test runs as passed.
+- Do not treat the S10 Bulk minimum-height constraint as closed.

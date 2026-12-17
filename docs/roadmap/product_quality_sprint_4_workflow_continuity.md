@@ -1,22 +1,23 @@
 # Product Quality Sprint 4 — Workflow Continuity & Resume
 
-**Status:** Architecture accepted (Phase 0 + amendments); **Increment A accepted
-and integrated**; **Increment B accepted and integrated**.  
-**Date:** 2026-12-15  
-**Baseline (Increment B):** `71af976750e0489077a0e98bada34b79fb7e7acf`  
+**Status:** **Complete and accepted**. Architecture accepted (Phase 0 +
+amendments); Increments A, B, and C accepted and integrated; S10 workspace
+geometry correction accepted as presentation-only maintenance.  
+**Date:** 2026-12-17  
+**Baseline (Increment B / Increment C):** `3403c1359b70e397ac9d6afd41a642ea0413b89e`  
 **Scope:** Continue navigation S4→S10 and explicit Reopen last session only.  
 **Authority:** Recovered original post-C3 audit scope; Phase 0 Continuity design and
 four amendments accepted; Decision 6 authorizes this binding roadmap document;
-Increment A accepted/integrated; Increment B accepted/integrated against the
-verified baseline above after focused failure-safety verification.  
+Increments A–C accepted/integrated; researcher confirmed desktop GUI Continuity
+and the S10 geometry correction.  
 **Related:** [`active_development_priority.md`](active_development_priority.md),
 [`d0_workspace_architecture.md`](d0_workspace_architecture.md),
 [`product_quality_sprint_3_closure_review.md`](product_quality_sprint_3_closure_review.md),
 [`product_quality_sprint_5_discovery_and_ui_consistency.md`](product_quality_sprint_5_discovery_and_ui_consistency.md).
 
 Do **not** mark the S10 Bulk Review MVP complete. Do **not** begin Product
-Quality Sprint 5 implementation from this document. Do **not** begin
-Increment C without separate implementation authorization.
+Quality Sprint 5 implementation from this document. Do **not** create a release
+tag from this closure.
 
 ---
 
@@ -241,7 +242,7 @@ successful navigations / explicit remember, **never applied at launch**
 | S4–S8 cancellation + S10 draft lifecycle regressions | Passed (clean exit **0** where reported) |
 | `test_s10_workspace_layout_5c.py::test_open_in_editor_and_conflict_navigate_to_timeline` | **Not passed** — native Qt abort mid-test, process exit **-1073740791** (do not classify as passed) |
 | Optional run-id hints | **Deferred** (not in Increment A) |
-| Human / operator Continuity acceptance | Remains **Increment C** |
+| Human / operator Continuity acceptance | Completed in **Increment C** |
 | Next planned increment | **Increment B** — explicit Reopen last session |
 
 Known Qt native aborts remain **unresolved** (Amendment 4 / disclosed debt); they
@@ -268,8 +269,8 @@ are not Increment A blockers and are not Continuity acceptance evidence.
 | UI screenshot | `_pq_sprint4_increment_b_reopen_ui.png` — path is `C:/behavior_suite/test_cases/E_full_session_integration` only (no private lab paths) |
 | Scientific processing / draft / WriterLock | No science module changes; reopen/Continue spies confirm no runner/draft launch |
 | Optional run-id hints | **Still deferred** (not in Increment B) |
-| Human / operator Continuity acceptance | Remains **Increment C** |
-| Next planned increment | **Increment C** — cross-subsystem integration + operator acceptance |
+| Human / operator Continuity acceptance | Completed in **Increment C** |
+| Next planned increment | **Increment C** completed; Product Quality Sprint 5 not started |
 | Qt teardown debt | Preserved / unresolved (some GUI suites may still exit **-1073740791** after pass) |
 | S10 Bulk Review MVP / remaining functional human acceptance | **Not complete**; not claimed by Increment B |
 
@@ -325,6 +326,60 @@ also uncaught and did not invoke recovery.
 | Tests | Broader GUI/nav suite; operator checklist below |
 | Acceptance | Lab traversal + failure scenarios signed; S10 Bulk Review MVP still not claimed complete |
 
+**Increment C status: accepted and integrated** against baseline
+`3403c1359b70e397ac9d6afd41a642ea0413b89e`.
+
+| Validation | Outcome |
+| --- | --- |
+| Combined Continuity A+B suites (Continue + Reopen + failure-safety) | **37 passed**. Process may still abort after pass (`-1073740791`); assertions completed. Not classified as a clean successful process exit when the native abort occurs. |
+| Session E Continue traversal / restart-reopen smoke | Assertions passed under Continuity coverage |
+| S1–S4 navigation / S4–S8 cancellation GUI | Previously verified during Increment C preparation; S4–S8 cancellation exited **0** |
+| S10 Bulk Review MVP / remaining functional human acceptance | **Not complete**; not claimed by Increment C |
+| Human / operator Continuity acceptance | **Accepted** by the researcher on the desktop GUI, including S4→S10 Continue and Reopen last session |
+| Geometry defect found during walkthrough | S10 right-edge clipping; corrected as presentation-only maintenance (below) |
+| Optional run-id hints | **Still deferred** |
+| Qt teardown debt | Preserved / unresolved |
+| Next planned product-quality track | Product Quality Sprint 5 — **not started** |
+
+Researcher confirmation: the desktop GUI works correctly, including the S10
+geometry correction and the Continuity workflow.
+
+### S10 workspace geometry correction (presentation-only maintenance)
+
+During the Increment C desktop walkthrough, the researcher reported that
+entering S10 or switching Detailed Timeline / Gallery / Bulk Review / Publish
+could clip the right side of the interface until restore/maximize. Root cause
+was inflated shell minimum width from presentation size hints, not a missing
+resize and not a scientific or Continuity contract change.
+
+Accepted presentation-only correction against the Increment C baseline:
+
+| File | Change |
+| --- | --- |
+| `src/ui/workspace/selector_bar.py` | Status / Continuity labels and recent-session combo no longer force full path text into the shell minimum width; full text remains on the tooltip |
+| `src/ui/main_window.py` | Page stack size hints come from the **current** page only |
+| `src/ui/pages/behavioral_review_page.py` | Combos may shrink; Bulk controls use two compact rows; layout is recalculated on S10 show, workspace switch, and discovery expand/collapse |
+| `tests/ui/test_s10_workspace_geometry_activation.py` | Session E Windows geometry regression |
+
+Presentation-only review of the correction diff confirmed:
+
+- No scientific pipeline, eligibility, journal, draft, WriterLock, publish, or
+  Continuity persistence changes.
+- Four-workspace layout, Timeline splitters, Gallery/Bulk full-width
+  presentation, collapsed Advanced Contact/SBS, and existing playback / marking
+  / approval controls are preserved.
+- Bulk Review control relocation keeps the same widgets and signals; only the
+  layout row assignment changed.
+- Combo shrink policies change displayed minimum size only; item identities and
+  selection handlers are unchanged.
+
+| Geometry validation | Outcome |
+| --- | --- |
+| `tests/ui/test_s10_workspace_geometry_activation.py` | **1 passed**, process exit **0** |
+| Windows Session E maximized / 1366 / 1920 activation and workspace switches | Right edge remained inside the allocated window after the correction |
+| Researcher desktop GUI | **Accepted** |
+| Residual Bulk minimum height | **Open limitation** — Bulk cannot realize a 768 px-tall window (min height **843**; higher with discovery expanded) |
+
 ---
 
 ## Acceptance criteria
@@ -353,6 +408,37 @@ also uncaught and did not invoke recovery.
 - Confirm existing S1–S4 Continues and Open recent still work.
 - Remaining S10 Bulk Review functional human GUI checklist stays open and out
   of this sprint’s closure claim.
+
+Human / operator Continuity acceptance is **complete**. The researcher
+confirmed the desktop GUI Continuity workflow and the S10 geometry correction.
+
+---
+
+## Sprint closure
+
+**Product Quality Sprint 4 is complete and accepted.**
+
+Delivered:
+
+1. Increment A — session-preserving Continue from S4 through S10.
+2. Increment B — explicit Reopen last session with Continuity QSettings and
+   fail-closed reopen recovery.
+3. Increment C — cross-subsystem verification and researcher Continuity
+   acceptance on the desktop GUI.
+4. Presentation-only S10 workspace geometry correction so the accepted
+   four-workspace layout fits the allocated window.
+
+This closure does **not** start Product Quality Sprint 5 and does **not** mark
+the S10 Bulk Review MVP complete.
+
+### Remaining limitations (explicitly not closed)
+
+| Limitation | Classification |
+| --- | --- |
+| S10 Bulk Review minimum-height constraint on smaller screens | Bulk minimum height remains **843** (higher if discovery is expanded), so Bulk cannot realize a 768-tall window. Width fitting was corrected; height remains disclosed. |
+| Known native Qt teardown aborts | Residual harness / process-exit debt, including runs that pass assertions then exit **-1073740791**, and the mid-test abort of `test_open_in_editor_and_conflict_navigate_to_timeline`. Do **not** classify those runs as passed process executions. |
+| Deferred optional run-ID hints | Continuity remains session-only. Optional revalidated run-id hints were approved as a later add-on and were not implemented in Sprint 4. |
+| Outstanding S10 Bulk Review functional human acceptance | Remaining Sprint 5C functional human GUI obligations stay **open**. Layout / Continuity / geometry acceptance is not S10 MVP completion. |
 
 ---
 

@@ -206,6 +206,10 @@ class BehavioralReviewPage(QWidget):
         self._body_h_sizes: list[int] | None = None
         self.refresh_from_state()
 
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._refresh_workspace_geometry()
+
     def closeEvent(self, event) -> None:  # noqa: N802
         self.shutdown_gallery_surface()
         self._stop_playback()
@@ -343,10 +347,12 @@ class BehavioralReviewPage(QWidget):
         source_group = QGroupBox("S9 package / review drafts")
         source_form = QFormLayout(source_group)
         self.s9_combo = QComboBox()
+        self._allow_combo_shrink(self.s9_combo)
         self.s9_combo.currentIndexChanged.connect(self._s9_selection_changed)
         self.open_automated_button = QPushButton("Open automated package")
         self.open_automated_button.clicked.connect(self._open_automated)
         self.review_combo = QComboBox()
+        self._allow_combo_shrink(self.review_combo)
         self.review_combo.currentIndexChanged.connect(self._review_selection_changed)
         self.resume_draft_button = QPushButton("Resume draft")
         self.resume_draft_button.clicked.connect(self._resume_draft)
@@ -607,6 +613,7 @@ class BehavioralReviewPage(QWidget):
         gallery_layout = QVBoxLayout(gallery_group)
         gallery_filters = QHBoxLayout()
         self.gallery_source_combo = QComboBox()
+        self._allow_combo_shrink(self.gallery_source_combo)
         self.gallery_source_combo.addItem("Automated (S9)", GALLERY_SOURCE_AUTOMATED)
         self.gallery_source_combo.addItem(
             "Working draft (S10)", GALLERY_SOURCE_WORKING
@@ -616,16 +623,19 @@ class BehavioralReviewPage(QWidget):
             self._gallery_source_changed
         )
         self.gallery_focal_combo = QComboBox()
+        self._allow_combo_shrink(self.gallery_focal_combo)
         self.gallery_focal_combo.addItem("(all mice)", None)
         self.gallery_focal_combo.currentIndexChanged.connect(
             self._gallery_filters_changed
         )
         self.gallery_label_combo = QComboBox()
+        self._allow_combo_shrink(self.gallery_label_combo)
         self.gallery_label_combo.addItem("(all labels)", None)
         self.gallery_label_combo.currentIndexChanged.connect(
             self._gallery_filters_changed
         )
         self.gallery_status_combo = QComboBox()
+        self._allow_combo_shrink(self.gallery_status_combo)
         self.gallery_status_combo.addItem("(all statuses)", None)
         for status in (
             STATUS_UNREVIEWED,
@@ -694,16 +704,21 @@ class BehavioralReviewPage(QWidget):
             "Bulk Review gallery (immutable inventory; pending marks + whole-label approve)"
         )
         bulk_layout = QVBoxLayout(bulk_group)
+        # Two compact rows keep Bulk Review usable at 1366-wide windows.
         bulk_controls = QHBoxLayout()
+        bulk_playback = QHBoxLayout()
         self.bulk_behavior_combo = QComboBox()
+        self._allow_combo_shrink(self.bulk_behavior_combo)
         self.bulk_behavior_combo.currentIndexChanged.connect(
             self._bulk_controls_changed
         )
         self.bulk_task_count_label = QLabel("Tasks: 0")
         self.bulk_focal_combo = QComboBox()
+        self._allow_combo_shrink(self.bulk_focal_combo)
         self.bulk_focal_combo.addItem("Both mice", None)
         self.bulk_focal_combo.currentIndexChanged.connect(self._bulk_controls_changed)
         self.bulk_sort_combo = QComboBox()
+        self._allow_combo_shrink(self.bulk_sort_combo)
         self.bulk_sort_combo.addItem("Chronological", BULK_GALLERY_SORT_TIME)
         self.bulk_sort_combo.addItem(
             "Duration descending", BULK_GALLERY_SORT_DURATION_DESC
@@ -720,6 +735,7 @@ class BehavioralReviewPage(QWidget):
         )
         self.bulk_density_spin.valueChanged.connect(self._bulk_density_changed)
         self.bulk_presentation_filter_combo = QComboBox()
+        self._allow_combo_shrink(self.bulk_presentation_filter_combo)
         self.bulk_presentation_filter_combo.addItem(
             "All tasks", BULK_PRESENTATION_FILTER_ALL
         )
@@ -736,6 +752,7 @@ class BehavioralReviewPage(QWidget):
             self._bulk_presentation_filter_changed
         )
         self.bulk_viewing_mode_combo = QComboBox()
+        self._allow_combo_shrink(self.bulk_viewing_mode_combo)
         self.bulk_viewing_mode_combo.addItem("Full arena", BULK_VIEW_MODE_FULL_ARENA)
         self.bulk_viewing_mode_combo.addItem(
             "Focused crop", BULK_VIEW_MODE_FOCUSED_CROP
@@ -766,9 +783,10 @@ class BehavioralReviewPage(QWidget):
         bulk_controls.addWidget(self.bulk_presentation_filter_combo)
         bulk_controls.addWidget(QLabel("Columns"))
         bulk_controls.addWidget(self.bulk_density_spin)
-        bulk_controls.addWidget(QLabel("View"))
-        bulk_controls.addWidget(self.bulk_viewing_mode_combo)
-        bulk_controls.addWidget(self.bulk_focal_indicator_check)
+        bulk_controls.addStretch(1)
+        bulk_playback.addWidget(QLabel("View"))
+        bulk_playback.addWidget(self.bulk_viewing_mode_combo)
+        bulk_playback.addWidget(self.bulk_focal_indicator_check)
         self.bulk_autoplay_radio = QRadioButton("Autoplay")
         self.bulk_hover_radio = QRadioButton("Hover")
         self.bulk_autoplay_radio.setChecked(True)
@@ -780,10 +798,11 @@ class BehavioralReviewPage(QWidget):
         self.bulk_pause_button = QPushButton("Pause")
         self.bulk_pause_button.setCheckable(True)
         self.bulk_pause_button.toggled.connect(self._bulk_pause_toggled)
-        bulk_controls.addWidget(self.bulk_autoplay_radio)
-        bulk_controls.addWidget(self.bulk_hover_radio)
-        bulk_controls.addWidget(self.bulk_pause_button)
-        bulk_controls.addStretch(1)
+        bulk_playback.addWidget(self.bulk_autoplay_radio)
+        bulk_playback.addWidget(self.bulk_hover_radio)
+        bulk_playback.addWidget(self.bulk_pause_button)
+        bulk_playback.addStretch(1)
+        bulk_group.setMinimumWidth(0)
         self.bulk_counts_label = QLabel("Label counts: —")
         self.bulk_counts_label.setWordWrap(True)
         self.bulk_editing_banner = QLabel("")
@@ -816,6 +835,7 @@ class BehavioralReviewPage(QWidget):
         )
         self.bulk_gallery_view.mark_toggled.connect(self._bulk_mark_toggled)
         bulk_layout.addLayout(bulk_controls)
+        bulk_layout.addLayout(bulk_playback)
         bulk_layout.addWidget(self.bulk_editing_banner)
         bulk_layout.addLayout(bulk_actions)
         bulk_layout.addWidget(self.bulk_status_label)
@@ -2669,6 +2689,58 @@ class BehavioralReviewPage(QWidget):
             self.body_splitter.setSizes([max(320, total_w - rail), rail])
         self._sync_timeline_rail_content_width()
 
+    @staticmethod
+    def _allow_combo_shrink(combo: QComboBox) -> None:
+        """Keep long Session E labels from becoming a hard minimum width."""
+
+        combo.setMinimumWidth(0)
+        combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        combo.setMinimumContentsLength(8)
+        combo.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Fixed,
+        )
+
+    def _refresh_workspace_geometry(self) -> None:
+        """Recalculate S10 layout after page activation or workspace switches.
+
+        Hidden stacked pages keep stale sizes until shown. Splitters and
+        scroll-area viewports must be recomputed from the current allocation
+        rather than from a previous workspace or an oversized size hint.
+        """
+
+        self.updateGeometry()
+        layout = self.layout()
+        if layout is not None:
+            layout.activate()
+        if self.view_stack.layout() is not None:
+            self.view_stack.layout().activate()
+        current = self.view_stack.currentWidget()
+        if current is not None:
+            current.updateGeometry()
+            current_layout = current.layout()
+            if current_layout is not None:
+                current_layout.activate()
+        if self.controller.state.view_mode == VIEW_MODE_TIMELINE:
+            if self.timeline_rail.isVisible():
+                self._sync_timeline_rail_content_width()
+        elif (
+            self.controller.state.view_mode == VIEW_MODE_GALLERY
+            and self.gallery_view.isVisible()
+            and self.gallery_view._cards
+        ):
+            self.gallery_view._refresh_content_geometry()
+        elif (
+            self.controller.state.view_mode == VIEW_MODE_BULK
+            and self.bulk_gallery_view.isVisible()
+            and self.bulk_gallery_view._cards
+        ):
+            self.bulk_gallery_view._refresh_content_geometry()
+        self.body_splitter.updateGeometry()
+        self.view_stack.updateGeometry()
+
     def _activate_view_stack_index(self, index: int) -> None:
         """Show one workspace page without letting siblings inflate minimum size.
 
@@ -2740,6 +2812,7 @@ class BehavioralReviewPage(QWidget):
                 self._activate_view_stack_index(0)
         self._sync_discovery_panel()
         self._sync_context_summary()
+        self._refresh_workspace_geometry()
 
     def _sync_context_summary(self) -> None:
         state = self.controller.state
@@ -2790,6 +2863,7 @@ class BehavioralReviewPage(QWidget):
             if checked
             else "Show session / package / editing…"
         )
+        self._refresh_workspace_geometry()
 
     def _sync_gallery_from_state(self) -> None:
         state = self.controller.state

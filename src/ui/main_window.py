@@ -77,6 +77,29 @@ GROUP_BEHAVIORAL_INFERENCE = "behavioral_inference"
 GROUP_RESULTS_REVIEW = "results_review"
 
 
+class _CurrentPageStackedWidget(QStackedWidget):
+    """Stacked pages whose hidden siblings must not inflate shell minimum size."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.currentChanged.connect(self._on_current_changed)
+
+    def _on_current_changed(self, _index: int) -> None:
+        self.updateGeometry()
+
+    def sizeHint(self):  # noqa: N802
+        current = self.currentWidget()
+        if current is not None:
+            return current.sizeHint()
+        return super().sizeHint()
+
+    def minimumSizeHint(self):  # noqa: N802
+        current = self.currentWidget()
+        if current is not None:
+            return current.minimumSizeHint()
+        return super().minimumSizeHint()
+
+
 class MainWindow(QMainWindow):
     """Application shell preserving one session across subsystem screens.
 
@@ -189,7 +212,7 @@ class MainWindow(QMainWindow):
         )
         self.s3_shell = self._build_s3_shell()
         self.s4_shell = self._build_s4_shell()
-        self.pages = QStackedWidget()
+        self.pages = _CurrentPageStackedWidget()
         self.pages.addWidget(self.wizard)
         self.pages.addWidget(self.pose_page)
         self.pages.addWidget(self.s3_shell)

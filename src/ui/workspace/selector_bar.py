@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QWidget,
 )
 
@@ -47,9 +48,18 @@ class WorkspaceSelectorBar(QWidget):
 
         self._status = QLabel("Workspace: none")
         self._status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._status.setMinimumWidth(0)
+        self._status.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         self._busy = QLabel("")
         self._recent = QComboBox()
         self._recent.setMinimumWidth(280)
+        # Full session paths must not become the combo/window minimum width.
+        self._recent.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self._recent.setMinimumContentsLength(18)
         self._recent.setToolTip("Remember-only recent sessions (not auto-opened at launch)")
 
         self._browse_button = QPushButton("Browse…")
@@ -71,6 +81,10 @@ class WorkspaceSelectorBar(QWidget):
         self._continuity_summary = QLabel("Last session: none")
         self._continuity_summary.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        self._continuity_summary.setMinimumWidth(0)
+        self._continuity_summary.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
         )
         self._continuity_summary.setToolTip(
             "Saved Continuity resume target (remember-only until Reopen)"
@@ -125,10 +139,15 @@ class WorkspaceSelectorBar(QWidget):
 
         text = (summary or "").strip()
         if text:
-            self._continuity_summary.setText(f"Last session: {text}")
+            label = f"Last session: {text}"
+            self._continuity_summary.setText(label)
+            self._continuity_summary.setToolTip(label)
             self._reopen_last_button.setEnabled(not self._controller.is_background_busy)
         else:
             self._continuity_summary.setText("Last session: none")
+            self._continuity_summary.setToolTip(
+                "Saved Continuity resume target (remember-only until Reopen)"
+            )
             self._reopen_last_button.setEnabled(False)
 
     def _format_recent(self, entry: RecentTargetEntry) -> str:
@@ -143,7 +162,9 @@ class WorkspaceSelectorBar(QWidget):
         return f"{entry.display_name} — {entry.session_root}{suffix}"
 
     def _refresh_status(self) -> None:
-        self._status.setText(self._controller.status_line())
+        status = self._controller.status_line()
+        self._status.setText(status)
+        self._status.setToolTip(status)
         registered = self._controller.registration_status().registered
         self._rescan_button.setEnabled(registered or self._controller.catalog is not None)
         self._rebind_button.setEnabled(self._controller.catalog is not None)
