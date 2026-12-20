@@ -47,6 +47,8 @@ from ui.controllers.pose_inference_controller import (
     PoseInferenceController,
     PoseInferenceUiError,
     S1UiStatus,
+    S3HandoffRequestIdentity,
+    S3HandoffSnapshot,
     S3PoseInput,
 )
 from ui.tasks import (
@@ -75,9 +77,11 @@ class PoseInferencePage(QWidget):
         self.controller = controller
         self.task_runner = GuiTaskRunner(self)
         self.discovery_runner = GuiTaskRunner(self)
+        self.handoff_runner = GuiTaskRunner(self)
         self._started_at: float | None = None
         self._active_token: int | None = None
         self._active_discovery_identity: DiscoveryRequestIdentity | None = None
+        self._active_s3_handoff_identity: S3HandoffRequestIdentity | None = None
         self._last_running_state: bool | None = None
         self._pending_s3_handoff: S3PoseInput | None = None
         self.backend_progress.connect(self._backend_progress_changed)
@@ -424,6 +428,7 @@ class PoseInferencePage(QWidget):
         self._render_mode_fields()
         self._render_profile_summary()
         self._populate_runs()
+        self._ensure_s3_handoff_validation()
         self._render_selected_run()
         self._update_enabled()
         self.active_run_dir_label.setText(
@@ -439,15 +444,17 @@ class PoseInferencePage(QWidget):
         state = self.controller.state
         running = state.task_running
         discovering = state.discovery_running
-        busy = running or discovering
+        validating_s3 = state.s3_handoff_running
+        busy = running or discovering or validating_s3
         self.progress.setVisible(busy)
         self.s3_progress.setVisible(running)
         self.s3_stage_label.setVisible(running)
         self.s3_stage_label.setText(state.run_stage if running else "")
-        self.run_button.setEnabled(self.controller.can_submit)
-        self.validate_button.setEnabled(self.controller.can_submit)
+        self.run_button.setEnabled(self.controller.can_submit and not validating_s3)
+        self.validate_button.setEnabled(self.controller.can_submit and not validating_s3)
         self.back_to_s1_button.setEnabled(not busy)
-        self.runs_table.setEnabled(not busy)
+        selection_busy = running or discovering
+        self.runs_table.setEnabled(not selection_busy)
         self.refresh_runs_button.setEnabled(not busy)
         # Session changes may supersede an in-flight discovery; block only real tasks.
         self.session_path.setEnabled(not running)
@@ -455,6 +462,8 @@ class PoseInferencePage(QWidget):
         self.open_session_button.setEnabled(not running)
         if discovering and not running:
             self.stage_label.setText("Discovering S1/S2 artifacts…")
+        elif validating_s3 and not running:
+            self.stage_label.setText("Validating Subsystem 3 handoff…")
         else:
             self.stage_label.setText(state.run_stage)
         self._set_configuration_enabled(not busy)
@@ -578,7 +587,11 @@ class PoseInferencePage(QWidget):
             + f"\n{s3_note}"
         )
         self.technical_details.setPlainText(self.controller.technical_details(run))
-        busy = self.controller.state.task_running or self.controller.state.discovery_running
+        busy = (
+            self.controller.state.task_running
+            or self.controller.state.discovery_running
+            or self.controller.state.s3_handoff_running
+        )
         self.open_overlay_button.setEnabled(
             bool(run.artifact_presence.get("overlay_mp4")) and not busy
         )
@@ -833,8 +846,109 @@ class PoseInferencePage(QWidget):
         self._emit_running_changed()
         self.task_finished.emit()
 
+    def _ensure_s3_handoff_validation(self) -> None:
+        """Start off-GUI S3 handoff validation for the current selection."""
+
+        if self.controller.state.discovery_running or self.controller.state.task_running:
+            return
+        if self.controller.selected_run is None:
+            return
+        if self.controller.s3_handoff_cache_ready():
+            return
+        if self.controller.state.s3_handoff_running:
+            return
+        identity = self.controller.begin_s3_handoff_validation()
+        if identity is None:
+            return
+        self._start_s3_handoff_task(identity)
+
+    def _start_s3_handoff_task(self, identity: S3HandoffRequestIdentity) -> None:
+        self._active_s3_handoff_identity = identity
+        self.progress.setRange(0, 0)
+        self._update_enabled()
+        self._emit_running_changed()
+        if self.handoff_runner.is_running:
+            return
+        context = GuiTaskContext(
+            task_id=uuid4().hex,
+            task_kind=GuiTaskKind.POSE_INFERENCE_S3_HANDOFF,
+            project_dir=identity.session_root,
+            raw_video_path=None,
+            generation=identity.generation,
+        )
+
+        def _operation() -> S3HandoffSnapshot:
+            return self.controller.collect_s3_handoff_snapshot(identity)
+
+        try:
+            self.handoff_runner.start(
+                _operation,
+                task_name="S2 S3 handoff validation",
+                context=context,
+                on_success=lambda result: self._on_s3_handoff_success(result, identity),
+                on_error=lambda exc: self._on_s3_handoff_error(exc, identity),
+                on_finished=lambda: self._on_s3_handoff_finished(identity),
+            )
+        except TaskAlreadyRunningError:
+            return
+
+    def _on_s3_handoff_success(
+        self, result: object, identity: S3HandoffRequestIdentity
+    ) -> None:
+        if not isinstance(result, S3HandoffSnapshot):
+            self.unexpected_error.emit(
+                f"Unexpected S2 handoff result type: {type(result)!r}"
+            )
+            return
+        if not self.controller.apply_s3_handoff_snapshot(result):
+            self.status_message.emit(
+                "Ignored stale S2 handoff validation after session or run change."
+            )
+            return
+        self.refresh_from_state()
+
+    def _on_s3_handoff_error(
+        self, exc: BaseException, identity: S3HandoffRequestIdentity
+    ) -> None:
+        message = str(exc)
+        if not self.controller.record_s3_handoff_failure(
+            message, expected_identity=identity
+        ):
+            return
+        self.refresh_from_state()
+        self.status_message.emit(f"S2 handoff validation failed: {message}")
+
+    def _on_s3_handoff_finished(self, identity: S3HandoffRequestIdentity) -> None:
+        latest = self.controller.state.active_s3_handoff_identity
+        if (
+            self.controller.state.s3_handoff_running
+            and latest is not None
+            and latest.request_id != identity.request_id
+        ):
+            self._start_s3_handoff_task(latest)
+            return
+        if (
+            self._active_s3_handoff_identity is not None
+            and identity.request_id == self._active_s3_handoff_identity.request_id
+        ):
+            self._active_s3_handoff_identity = None
+        if (
+            not self.controller.state.s3_handoff_running
+            and self.controller.selected_run is not None
+            and not self.controller.s3_handoff_cache_ready()
+            and not self.controller.state.discovery_running
+        ):
+            self._ensure_s3_handoff_validation()
+            return
+        self._update_enabled()
+        self._emit_running_changed()
+        self.task_finished.emit()
+
     def _run_selection_changed(self) -> None:
-        if not self._guard_idle("change the selected run"):
+        if self.controller.state.task_running or self.controller.state.discovery_running:
+            self.error_label.setText(
+                "Cannot change the selected run while a Subsystem 2 task is active."
+            )
             return
         selected = self.runs_table.selectedItems()
         run_id = selected[0].data(Qt.ItemDataRole.UserRole) if selected else None
@@ -842,7 +956,9 @@ class PoseInferencePage(QWidget):
             self.controller.select_run(str(run_id) if run_id else None)
         except PoseInferenceUiError as exc:
             self.error_label.setText(str(exc))
+        self._ensure_s3_handoff_validation()
         self._render_selected_run()
+        self._update_enabled()
 
     def _activate_selected_run(self, _item: QTableWidgetItem) -> None:
         """Reveal details only for explicit activation, never automatic selection."""
@@ -916,13 +1032,15 @@ class PoseInferencePage(QWidget):
         self.s3_progress.setVisible(False)
         self.s3_stage_label.clear()
         self.s3_stage_label.setVisible(False)
+        pending = self._pending_s3_handoff
+        self._pending_s3_handoff = None
+        # Navigate before post-run handoff validation so the S2 hard lock does
+        # not drop the existing S3 review handoff.
+        if pending is not None and pending.existing_s3_run_dir is not None:
+            self.s3_handoff_requested.emit(pending)
         self.refresh_from_state()
         self.status_message.emit(self.controller.state.run_stage)
         self.task_finished.emit()
-        pending = self._pending_s3_handoff
-        self._pending_s3_handoff = None
-        if pending is not None and pending.existing_s3_run_dir is not None:
-            self.s3_handoff_requested.emit(pending)
 
     def _validate_configuration(self) -> None:
         if not self._guard_idle("validate another configuration"):
@@ -1168,6 +1286,8 @@ class PoseInferencePage(QWidget):
         return (
             self.task_runner.is_running
             or self.discovery_runner.is_running
+            or self.handoff_runner.is_running
             or self.controller.state.task_running
             or self.controller.state.discovery_running
+            or self.controller.state.s3_handoff_running
         )

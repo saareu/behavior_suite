@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from uuid import uuid4
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -19,8 +20,11 @@ from PySide6.QtWidgets import (
 
 from ui.controllers.preprocess_setup_controller import (
     PreprocessSetupController,
+    ProjectOpenIdentity,
+    ProjectOpenSnapshot,
     SetupValidationError,
 )
+from ui.tasks import GuiTaskContext, GuiTaskKind, GuiTaskRunner, TaskAlreadyRunningError
 
 
 class ProjectPage(QWidget):
@@ -35,6 +39,8 @@ class ProjectPage(QWidget):
     def __init__(self, controller: PreprocessSetupController) -> None:
         super().__init__()
         self.controller = controller
+        self.task_runner = GuiTaskRunner(self)
+        self._active_open_identity: ProjectOpenIdentity | None = None
 
         title = QLabel("Project Setup")
         title.setStyleSheet("font-size: 18px; font-weight: 600;")
@@ -69,11 +75,11 @@ class ProjectPage(QWidget):
         existing_row = QHBoxLayout()
         existing_row.addWidget(self.existing_directory, 1)
         existing_row.addWidget(existing_browse)
-        open_button = QPushButton("Open Project")
-        open_button.clicked.connect(self._open_project)
+        self.open_button = QPushButton("Open Project")
+        self.open_button.clicked.connect(self._open_project)
         open_form = QFormLayout(open_group)
         open_form.addRow("Project directory", existing_row)
-        open_form.addRow(open_button)
+        open_form.addRow(self.open_button)
 
         summary_group = QGroupBox("Selected project")
         self.summary_name = QLabel("—")
@@ -130,7 +136,14 @@ class ProjectPage(QWidget):
     def is_valid(self) -> bool:
         """Return whether a validated project is selected."""
 
-        return self.controller.state.project is not None
+        return (
+            self.controller.state.project is not None
+            and not self.controller.project_open_running
+        )
+
+    @property
+    def has_running_task(self) -> bool:
+        return self.task_runner.is_running or self.controller.project_open_running
 
     def commit(self) -> bool:
         """Validate that project selection permits forward navigation."""
@@ -190,19 +203,91 @@ class ProjectPage(QWidget):
             self._show_unexpected(exc)
 
     def _open_project(self) -> None:
+        identity = self.controller.prepare_open_project(
+            Path(self.existing_directory.text())
+        )
+        self.open_button.setEnabled(False)
+        self.status_message.emit("Opening project in background…")
+        self._start_open_task(identity)
+
+    def _start_open_task(self, identity: ProjectOpenIdentity) -> None:
+        self._active_open_identity = identity
+        if self.task_runner.is_running:
+            return
+        context = GuiTaskContext(
+            task_id=uuid4().hex,
+            task_kind=GuiTaskKind.PREPROCESS_OPEN,
+            project_dir=identity.project_dir,
+            raw_video_path=None,
+            generation=identity.generation,
+        )
+
+        def _operation() -> ProjectOpenSnapshot:
+            return self.controller.collect_open_project_snapshot(identity)
+
         try:
-            self.controller.open_project(Path(self.existing_directory.text()))
-            self.error_label.clear()
-            self.refresh_from_state()
-            self.project_changed.emit()
-            self.status_message.emit(
-                self.controller.state.project_hydration_message
-                or "Project opened successfully."
+            self.task_runner.start(
+                _operation,
+                task_name="S1 open project",
+                context=context,
+                on_success=lambda result: self._on_open_success(result, identity),
+                on_error=lambda exc: self._on_open_error(exc, identity),
+                on_finished=lambda: self._on_open_finished(identity),
             )
-        except SetupValidationError as exc:
+        except TaskAlreadyRunningError:
+            return
+
+    def _on_open_success(
+        self, result: object, identity: ProjectOpenIdentity
+    ) -> None:
+        if not isinstance(result, ProjectOpenSnapshot):
+            self.unexpected_error.emit(
+                f"Unexpected project-open result type: {type(result)!r}"
+            )
+            return
+        if not self.controller.apply_open_project_snapshot(result):
+            self.status_message.emit(
+                "Ignored stale project-open result after a newer open request."
+            )
+            return
+        if result.error is not None or result.project is None:
+            self._show_expected_error(result.error or "Could not open project.")
+            return
+        self.error_label.clear()
+        self.refresh_from_state()
+        self.project_changed.emit()
+        self.status_message.emit(
+            self.controller.state.project_hydration_message
+            or "Project opened successfully."
+        )
+
+    def _on_open_error(
+        self, exc: BaseException, identity: ProjectOpenIdentity
+    ) -> None:
+        if not self.controller.record_open_project_failure(
+            str(exc), expected_identity=identity
+        ):
+            return
+        if isinstance(exc, SetupValidationError):
             self._show_expected_error(str(exc))
-        except Exception as exc:
+        else:
             self._show_unexpected(exc)
+
+    def _on_open_finished(self, identity: ProjectOpenIdentity) -> None:
+        latest = self.controller._active_project_open_identity
+        if (
+            self.controller.project_open_running
+            and latest is not None
+            and latest.request_id != identity.request_id
+        ):
+            self._start_open_task(latest)
+            return
+        if (
+            self._active_open_identity is not None
+            and identity.request_id == self._active_open_identity.request_id
+        ):
+            self._active_open_identity = None
+        self.open_button.setEnabled(True)
 
     def _show_expected_error(self, message: str) -> None:
         self.error_label.setText(message)

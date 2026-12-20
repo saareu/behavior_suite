@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from blob_features import BlobFeaturesResult, BlobSegmentationSettings
+from blob_features.contracts import STATUS_CANCELED
 from ui.controllers.blob_features_controller import (
     OPENING_SOURCE_MESSAGE,
     BlobFeaturesController,
@@ -984,6 +985,18 @@ class BlobFeaturesPage(QWidget):
         self._emit_running_changed()
         self.task_finished.emit()
 
+    def _rediscover_after_task_outcome(self) -> None:
+        """Refresh discovery off the GUI thread after cancel or failure."""
+
+        if self.controller.state.session_root is None:
+            return
+        try:
+            identity = self.controller.begin_discovery()
+        except BlobFeaturesUiError as exc:
+            self.status_message.emit(str(exc))
+            return
+        self._start_discovery_task(identity)
+
     def _refresh_discovery(self) -> None:
         if not self._guard_idle("refresh discovery"):
             return
@@ -1291,8 +1304,7 @@ class BlobFeaturesPage(QWidget):
             self.stage_label.setText("Canceled")
         else:
             self.stage_label.setText(f"Failed: {message}")
-        with contextlib.suppress(BlobFeaturesUiError):
-            self.controller.refresh_discovery()
+        self._rediscover_after_task_outcome()
         self.refresh_from_state()
 
         if canceled:
@@ -1425,7 +1437,9 @@ class BlobFeaturesPage(QWidget):
             self.qc_table.setItem(index, 0, QTableWidgetItem(name))
             self.qc_table.setItem(index, 1, QTableWidgetItem(value))
         state = self.controller.state
-        if state.run_error and not rows:
+        if state.run_stage == STATUS_CANCELED:
+            self.stage_label.setText("Canceled")
+        elif state.run_error and not rows:
             self.stage_label.setText(f"Failed: {state.run_error}")
         elif not self.has_running_task:
             self.stage_label.setText(state.run_stage)

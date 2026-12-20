@@ -106,6 +106,26 @@ class DiscoverySnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class S3HandoffRequestIdentity:
+    """Identity used to reject stale asynchronous S3 handoff validation."""
+
+    request_id: str
+    generation: int
+    session_root: Path
+    run_id: str
+    run_dir: Path
+
+
+@dataclass(frozen=True, slots=True)
+class S3HandoffSnapshot:
+    """Authoritative S2→S3 handoff result collected off the GUI thread."""
+
+    identity: S3HandoffRequestIdentity
+    reason: str | None
+    existing_s3_run_dir: Path | None
+
+
+@dataclass(frozen=True, slots=True)
 class ProfileSummary:
     """Small profile-derived summary; the profile remains authoritative."""
 
@@ -142,6 +162,9 @@ class PoseInferenceUiState:
     discovery_running: bool = False
     discovery_generation: int = 0
     active_discovery_identity: DiscoveryRequestIdentity | None = None
+    s3_handoff_running: bool = False
+    s3_handoff_generation: int = 0
+    active_s3_handoff_identity: S3HandoffRequestIdentity | None = None
     task_generation: int = 0
     active_task_token: int | None = None
     run_stage: str = "Not started"
@@ -260,6 +283,8 @@ class PoseInferenceController:
 
     def _clear_s3_eligibility_cache(self) -> None:
         self._s3_eligibility_cache = None
+        self.state.s3_handoff_running = False
+        self.state.active_s3_handoff_identity = None
 
     @staticmethod
     def default_profile_path(mode: InferenceMode | str) -> Path:
@@ -354,6 +379,7 @@ class PoseInferenceController:
         )
         self.state.active_discovery_identity = identity
         self.state.discovery_running = True
+        self.state.s3_handoff_generation += 1
         self._clear_s3_eligibility_cache()
         return identity
 
@@ -851,6 +877,7 @@ class PoseInferenceController:
         """Select a discovered run without opening pose or parquet artifacts."""
 
         self._ensure_idle("change the selected run")
+        self.state.s3_handoff_generation += 1
         self._clear_s3_eligibility_cache()
         if run_id is None:
             self.state.selected_run_id = None
@@ -873,32 +900,145 @@ class PoseInferenceController:
             # Authoritative S3 handoff validation reads artifacts; never run it on the
             # GUI thread while a background discovery is refreshing the run list.
             return ("S2 discovery is still running.", None)
+        if self.state.s3_handoff_running:
+            return ("Validating Subsystem 3 handoff…", None)
         run_key = str(run.run_dir.resolve(strict=False))
         cache = self._s3_eligibility_cache
         if cache is not None and cache[0] == run.run_id and cache[1] == run_key:
             return (cache[2], cache[3])
 
+        reason, existing = self._validate_s3_handoff(
+            run.run_dir, session_root=self.state.session_root
+        )
+        self._s3_eligibility_cache = (run.run_id, run_key, reason, existing)
+        return (reason, existing)
+
+    def _validate_s3_handoff(
+        self, run_dir: Path, *, session_root: Path | None
+    ) -> tuple[str | None, Path | None]:
+        """Run authoritative S2→S3 validation. Safe off the GUI thread."""
+
         reason: str | None
         existing: Path | None = None
         try:
-            resolved = self._s3_validator(run.run_dir)
+            resolved = self._s3_validator(run_dir)
             reason = None
         except TrackingCorrectionError as exc:
             reason = str(exc)
-            resolved = run.run_dir.resolve(strict=False)
+            resolved = run_dir.resolve(strict=False)
         except OSError as exc:
             reason = f"Could not validate the selected S2 run: {exc}"
-            resolved = run.run_dir.resolve(strict=False)
+            resolved = run_dir.resolve(strict=False)
         else:
-            root = self.state.session_root
-            if root is not None:
+            if session_root is not None:
                 try:
-                    existing = self._s3_finder(root, resolved)
+                    existing = self._s3_finder(session_root, resolved)
                 except OSError:
                     existing = None
-
-        self._s3_eligibility_cache = (run.run_id, run_key, reason, existing)
         return (reason, existing)
+
+    def s3_handoff_cache_ready(self) -> bool:
+        """Return whether the selected run already has a current handoff result."""
+
+        run = self.selected_run
+        if run is None or self.state.discovery_running or self.state.s3_handoff_running:
+            return False
+        run_key = str(run.run_dir.resolve(strict=False))
+        cache = self._s3_eligibility_cache
+        return cache is not None and cache[0] == run.run_id and cache[1] == run_key
+
+    def begin_s3_handoff_validation(self) -> S3HandoffRequestIdentity | None:
+        """Mark S3 handoff validation in progress and return its identity."""
+
+        run = self.selected_run
+        root = self.state.session_root
+        if run is None or root is None or self.state.discovery_running:
+            return None
+        if self.s3_handoff_cache_ready():
+            return None
+        self.state.s3_handoff_generation += 1
+        identity = S3HandoffRequestIdentity(
+            request_id=str(uuid4()),
+            generation=self.state.s3_handoff_generation,
+            session_root=root.resolve(strict=False),
+            run_id=run.run_id,
+            run_dir=run.run_dir.resolve(strict=False),
+        )
+        self.state.active_s3_handoff_identity = identity
+        self.state.s3_handoff_running = True
+        self._s3_eligibility_cache = None
+        return identity
+
+    def collect_s3_handoff_snapshot(
+        self, identity: S3HandoffRequestIdentity
+    ) -> S3HandoffSnapshot:
+        """Validate one selected S2 run off the GUI thread."""
+
+        reason, existing = self._validate_s3_handoff(
+            identity.run_dir, session_root=identity.session_root
+        )
+        return S3HandoffSnapshot(
+            identity=identity,
+            reason=reason,
+            existing_s3_run_dir=existing,
+        )
+
+    def apply_s3_handoff_snapshot(self, snapshot: S3HandoffSnapshot) -> bool:
+        """Apply a handoff result only when its identity is still current."""
+
+        if not self._is_current_s3_handoff_result(snapshot.identity):
+            return False
+        identity = snapshot.identity
+        self.state.s3_handoff_running = False
+        self.state.active_s3_handoff_identity = None
+        run_key = str(identity.run_dir.resolve(strict=False))
+        self._s3_eligibility_cache = (
+            identity.run_id,
+            run_key,
+            snapshot.reason,
+            snapshot.existing_s3_run_dir,
+        )
+        return True
+
+    def record_s3_handoff_failure(
+        self, message: str, *, expected_identity: S3HandoffRequestIdentity | None
+    ) -> bool:
+        """Record a handoff validation failure when the request is still current."""
+
+        if not self._is_current_s3_handoff_result(expected_identity):
+            return False
+        assert expected_identity is not None
+        self.state.s3_handoff_running = False
+        self.state.active_s3_handoff_identity = None
+        run_key = str(expected_identity.run_dir.resolve(strict=False))
+        self._s3_eligibility_cache = (
+            expected_identity.run_id,
+            run_key,
+            message,
+            None,
+        )
+        return True
+
+    def _is_current_s3_handoff_result(
+        self, expected: S3HandoffRequestIdentity | None
+    ) -> bool:
+        if expected is None:
+            return False
+        active = self.state.active_s3_handoff_identity
+        if active is None:
+            return False
+        if expected.request_id != active.request_id:
+            return False
+        if expected.generation != self.state.s3_handoff_generation:
+            return False
+        if self.state.selected_run_id != expected.run_id:
+            return False
+        current_root = self.state.session_root
+        if current_root is None:
+            return False
+        return current_root.resolve(strict=False) == expected.session_root.resolve(
+            strict=False
+        )
 
     def selected_run_s3_unavailable_reason(self) -> str | None:
         """Explain why the selected S2 run cannot continue to Subsystem 3."""

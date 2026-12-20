@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from uuid import uuid4
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QColor, QPixmap
@@ -43,8 +44,11 @@ from tracking_correction.run_discovery import TrackingCorrectionRunSummary
 from ui.controllers.tracking_review_controller import (
     FrameRenderSnapshot,
     FrameRequestIdentity,
+    OpenRequestIdentity,
+    OpenSnapshot,
     TrackingReviewController,
 )
+from ui.tasks import GuiTaskContext, GuiTaskKind, GuiTaskRunner, TaskAlreadyRunningError
 from ui.tracking_review_frame_decoder import TrackingReviewFrameDecoder
 from ui.widgets.pose_video_view import PoseVideoView
 
@@ -68,6 +72,8 @@ class TrackingReviewPage(QWidget):
     ) -> None:
         super().__init__(parent)
         self.controller = controller or TrackingReviewController()
+        self.open_runner = GuiTaskRunner(self)
+        self._active_open_identity: OpenRequestIdentity | None = None
         self._playing = False
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._on_playback_tick)
@@ -297,6 +303,9 @@ class TrackingReviewPage(QWidget):
         return finished
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        if self.open_runner.is_running or self.controller.open_running:
+            event.ignore()
+            return
         if not self.shutdown_frame_decoder():
             # Soft timeout: keep page/controller/decoder ownership until the
             # worker thread finishes; never destroy a still-executing decoder.
@@ -306,7 +315,12 @@ class TrackingReviewPage(QWidget):
 
     @property
     def has_running_task(self) -> bool:
-        return self._frame_decoder.is_running or self.controller.frame_pending
+        return (
+            self._frame_decoder.is_running
+            or self.controller.frame_pending
+            or self.open_runner.is_running
+            or self.controller.open_running
+        )
 
     def _emit_running_changed(self) -> None:
         running = self.has_running_task
@@ -350,38 +364,18 @@ class TrackingReviewPage(QWidget):
             layout.addWidget(row_host)
 
     def open_project(self, session_root: Path) -> None:
-        """Open a project/session directory and load a completed S3 run when possible."""
+        """Open a project/session directory and load a completed S3 run when possible.
+
+        Discovery and session load run on a background worker; this method
+        returns immediately.
+        """
 
         self._stop_playback()
-        try:
-            summary = self.controller.open_project(session_root)
-        except TrackingCorrectionError as exc:
-            self._set_controls_enabled(False)
-            QMessageBox.warning(self, "Cannot open project", str(exc))
-            self.status_message.emit(str(exc))
-            return
-
-        presence = summary.artifact_presence
-        self.run_label.setText(
-            f"Project: {summary.session_root}\n"
-            f"preprocess/: {'yes' if presence.preprocess else 'no'} · "
-            f"pose_inference/: {'yes' if presence.pose_inference else 'no'} · "
-            f"tracking_correction/: {'yes' if presence.tracking_correction else 'no'}"
-        )
-        reviewable = summary.reviewable_runs
-        self._populate_run_combo(reviewable)
-        if not reviewable:
-            self._set_controls_enabled(False)
-            self.provenance_label.setText("S3 output: (none)")
-            message = (
-                "No completed S3 runs found under "
-                f"{summary.session_root / 'tracking_correction'}."
-            )
-            QMessageBox.information(self, "No S3 runs", message)
-            self.status_message.emit(message)
-            return
-        # Visually selected first run must also be the loaded run.
-        self.open_run(reviewable[0].run_dir)
+        identity = self.controller.prepare_open_project(session_root)
+        self._set_controls_enabled(False)
+        self.run_label.setText(f"Opening S3 session: {Path(session_root)}…")
+        self.status_message.emit("Opening S3 session in background…")
+        self._start_open_task(identity)
 
     def open_path(self, path: Path) -> None:
         """Open either a session root or a direct completed S3 run directory."""
@@ -395,18 +389,128 @@ class TrackingReviewPage(QWidget):
         self.open_project(target)
 
     def open_run(self, s3_run_dir: Path) -> None:
-        """Open one completed automatic S3 run for review."""
+        """Open one completed automatic S3 run for review.
+
+        Session load runs on a background worker; this method returns immediately.
+        """
 
         self._stop_playback()
         self._frame_decoder.release_capture()
+        identity = self.controller.prepare_open_run(s3_run_dir)
+        self._set_controls_enabled(False)
+        self.status_message.emit("Opening S3 run in background…")
+        self._start_open_task(identity)
+
+    def _start_open_task(self, identity: OpenRequestIdentity) -> None:
+        self._active_open_identity = identity
+        self._emit_running_changed()
+        if self.open_runner.is_running:
+            return
+        context = GuiTaskContext(
+            task_id=uuid4().hex,
+            task_kind=GuiTaskKind.TRACKING_REVIEW_OPEN,
+            project_dir=identity.target,
+            raw_video_path=None,
+            generation=identity.generation,
+        )
+
+        def _operation() -> OpenSnapshot:
+            return self.controller.collect_open_snapshot(identity)
+
         try:
-            session = self.controller.open_run(s3_run_dir)
-        except TrackingCorrectionError as exc:
-            self._set_controls_enabled(False)
-            QMessageBox.warning(self, "Cannot open S3 run", str(exc))
-            self.status_message.emit(str(exc))
+            self.open_runner.start(
+                _operation,
+                task_name="S3 open",
+                context=context,
+                on_success=lambda result: self._on_open_success(result, identity),
+                on_error=lambda exc: self._on_open_error(exc, identity),
+                on_finished=lambda: self._on_open_finished(identity),
+            )
+        except TaskAlreadyRunningError:
             return
 
+    def _on_open_success(self, result: object, identity: OpenRequestIdentity) -> None:
+        if not isinstance(result, OpenSnapshot):
+            self.unexpected_error.emit(
+                f"Unexpected S3 open result type: {type(result)!r}"
+            )
+            return
+        if not self.controller.apply_open_snapshot(result):
+            self.status_message.emit(
+                "Ignored stale S3 open result after session or run change."
+            )
+            return
+        if result.error is not None:
+            self._set_controls_enabled(False)
+            title = (
+                "Cannot open project"
+                if identity.open_kind == "project"
+                else "Cannot open S3 run"
+            )
+            QMessageBox.warning(self, title, result.error)
+            self.status_message.emit(result.error)
+            return
+        if result.empty_reviewable and result.project is not None:
+            self._render_project_summary(result.project)
+            self._populate_run_combo(())
+            self._set_controls_enabled(False)
+            self.provenance_label.setText("S3 output: (none)")
+            message = (
+                "No completed S3 runs found under "
+                f"{result.project.session_root / 'tracking_correction'}."
+            )
+            QMessageBox.information(self, "No S3 runs", message)
+            self.status_message.emit(message)
+            return
+        session = self.controller.session
+        if session is None:
+            self._set_controls_enabled(False)
+            return
+        self._render_opened_session(session)
+
+    def _on_open_error(self, exc: BaseException, identity: OpenRequestIdentity) -> None:
+        message = str(exc)
+        if not self.controller.record_open_failure(message, expected_identity=identity):
+            return
+        self._set_controls_enabled(False)
+        title = (
+            "Cannot open project"
+            if identity.open_kind == "project"
+            else "Cannot open S3 run"
+        )
+        if isinstance(exc, TrackingCorrectionError):
+            QMessageBox.warning(self, title, message)
+            self.status_message.emit(message)
+        else:
+            self.unexpected_error.emit(message)
+
+    def _on_open_finished(self, identity: OpenRequestIdentity) -> None:
+        latest = self.controller.active_open_identity
+        if (
+            self.controller.open_running
+            and latest is not None
+            and latest.request_id != identity.request_id
+        ):
+            self._start_open_task(latest)
+            return
+        if (
+            self._active_open_identity is not None
+            and identity.request_id == self._active_open_identity.request_id
+        ):
+            self._active_open_identity = None
+        self._emit_running_changed()
+        self.task_finished.emit()
+
+    def _render_project_summary(self, summary) -> None:
+        presence = summary.artifact_presence
+        self.run_label.setText(
+            f"Project: {summary.session_root}\n"
+            f"preprocess/: {'yes' if presence.preprocess else 'no'} · "
+            f"pose_inference/: {'yes' if presence.pose_inference else 'no'} · "
+            f"tracking_correction/: {'yes' if presence.tracking_correction else 'no'}"
+        )
+
+    def _render_opened_session(self, session) -> None:
         if self.controller.project is not None:
             reviewable = self.controller.project.reviewable_runs
             self._populate_run_combo(reviewable, selected=session.run_dir)

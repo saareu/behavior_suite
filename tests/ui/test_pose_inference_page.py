@@ -231,6 +231,7 @@ def test_review_intervals_are_displayed_and_missing_overlay_disables_overlay_act
     controller.select_run(review.run_id)
     page = PoseInferencePage(controller)
     page.refresh_from_state()
+    _wait_until(lambda: not page.has_running_task)
 
     assert "Flagged intervals: 1" in page.selected_summary.text()
     assert '"start_frame": 4' in page.technical_details.toPlainText()
@@ -361,7 +362,7 @@ def test_row_selection_immediately_populates_technical_details(tmp_path: Path) -
     controller.set_session(tmp_path)
     page = PoseInferencePage(controller)
     page.show()
-    _APPLICATION.processEvents()
+    _wait_until(lambda: not page.has_running_task)
 
     assert controller.state.selected_run_id == "newest"
     assert page.scroll_area.verticalScrollBar().value() == 0
@@ -397,6 +398,7 @@ def test_controls_disable_immediately_and_double_run_cannot_clear_active_state(
     page = PoseInferencePage(controller)
     page.bottomup_model.setText(str(tmp_path / "models" / "model"))
     page.show()
+    _wait_until(lambda: not page.has_running_task)
 
     page.run_button.click()
     _wait_until(lambda: page.task_runner.is_running)

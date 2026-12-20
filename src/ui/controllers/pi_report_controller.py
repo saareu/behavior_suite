@@ -42,6 +42,23 @@ class PiReportUiError(RuntimeError):
     """Operator-facing PI report GUI error."""
 
 
+@dataclass(frozen=True, slots=True)
+class PiReportDiscoveryIdentity:
+    """Identity used to reject stale PI-report discovery results."""
+
+    request_id: str
+    generation: int
+    session_root: Path | None
+
+
+@dataclass(frozen=True, slots=True)
+class PiReportDiscoverySnapshot:
+    """PI-report discovery payload collected off the GUI thread."""
+
+    identity: PiReportDiscoveryIdentity
+    summary: PiReportProjectSummary | None
+
+
 @dataclass(slots=True)
 class PiReportUiState:
     """Mutable PI report export pane state."""
@@ -74,6 +91,9 @@ class PiReportController:
         self._publish_runner = publish_runner or publish_pi_report
         self._folder_opener = folder_opener or _default_folder_opener
         self._html_opener = html_opener or _default_html_opener
+        self._discovery_generation = 0
+        self._discovery_running = False
+        self._active_discovery_identity: PiReportDiscoveryIdentity | None = None
 
     def update_settings(self, settings: PiReportUiSettings) -> PiReportUiSettings:
         if self.state.task_running:
@@ -83,17 +103,96 @@ class PiReportController:
         return validated
 
     def refresh_discovery(self, session_root: Path | str | None) -> PiReportProjectSummary | None:
+        identity = self.begin_discovery(session_root)
+        snapshot = self.collect_discovery_snapshot(identity)
+        self.apply_discovery_snapshot(snapshot)
+        return snapshot.summary
+
+    @property
+    def discovery_running(self) -> bool:
+        return self._discovery_running
+
+    def discovery_matches(self, session_root: Path | str | None) -> bool:
+        """Return whether the loaded PI summary already matches this session."""
+
         if session_root is None:
+            return self.state.project_summary is None
+        summary = self.state.project_summary
+        if summary is None:
+            return False
+        root = Path(session_root).expanduser().resolve(strict=False)
+        return summary.session_root.resolve(strict=False) == root
+
+    def begin_discovery(
+        self, session_root: Path | str | None
+    ) -> PiReportDiscoveryIdentity:
+        """Mark PI-report discovery in progress and return its identity."""
+
+        self._discovery_generation += 1
+        root = (
+            None
+            if session_root is None
+            else Path(session_root).expanduser().resolve(strict=False)
+        )
+        identity = PiReportDiscoveryIdentity(
+            request_id=str(uuid4()),
+            generation=self._discovery_generation,
+            session_root=root,
+        )
+        self._active_discovery_identity = identity
+        self._discovery_running = True
+        return identity
+
+    def collect_discovery_snapshot(
+        self, identity: PiReportDiscoveryIdentity
+    ) -> PiReportDiscoverySnapshot:
+        """Scan PI-report exports off the GUI thread."""
+
+        if identity.session_root is None:
+            return PiReportDiscoverySnapshot(identity=identity, summary=None)
+        summary = summarize_pi_report_project(identity.session_root)
+        return PiReportDiscoverySnapshot(identity=identity, summary=summary)
+
+    def apply_discovery_snapshot(self, snapshot: PiReportDiscoverySnapshot) -> bool:
+        """Apply PI-report discovery only when its identity is still current."""
+
+        if not self._is_current_discovery_result(snapshot.identity):
+            return False
+        self._discovery_running = False
+        self._active_discovery_identity = None
+        if snapshot.summary is None:
             self.state.project_summary = None
             self.state.selected_report_id = None
             self.state.output_destination = ""
-            return None
-        root = Path(session_root).expanduser().resolve(strict=False)
-        summary = summarize_pi_report_project(root)
-        self.state.project_summary = summary
-        self.state.output_destination = str(summary.exports_root)
+            return True
+        self.state.project_summary = snapshot.summary
+        self.state.output_destination = str(snapshot.summary.exports_root)
         self._reconcile_selection()
-        return summary
+        return True
+
+    def record_discovery_failure(
+        self, message: str, *, expected_identity: PiReportDiscoveryIdentity | None
+    ) -> bool:
+        """Record a PI-report discovery failure when the request is still current."""
+
+        if not self._is_current_discovery_result(expected_identity):
+            return False
+        self._discovery_running = False
+        self._active_discovery_identity = None
+        self.state.last_error = message
+        return True
+
+    def _is_current_discovery_result(
+        self, expected: PiReportDiscoveryIdentity | None
+    ) -> bool:
+        if expected is None:
+            return False
+        active = self._active_discovery_identity
+        if active is None:
+            return False
+        if expected.request_id != active.request_id:
+            return False
+        return expected.generation == self._discovery_generation
 
     def report_table_rows(self) -> tuple[tuple[str, ...], ...]:
         summary = self.state.project_summary

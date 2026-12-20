@@ -122,6 +122,7 @@ class PreprocessWizard(QWidget):
 
     def _task_runners(self) -> tuple[GuiTaskRunner, ...]:
         return (
+            self.project_page.task_runner,
             self.raw_video_page.task_runner,
             self.trim_pre_crop_page.task_runner,
             self.timing_page.task_runner,

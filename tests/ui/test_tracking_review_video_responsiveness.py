@@ -41,6 +41,7 @@ def _gated_reader(gate: Gate):
 
 
 def _wait_displayed(page: TrackingReviewPage, frame_idx: int) -> None:
+    wait_until(lambda: page.controller.session is not None)
     wait_until(
         lambda: (
             page.controller.displayed_frame_idx == frame_idx
@@ -113,6 +114,7 @@ def test_rapid_scrub_latest_wins_no_backlog(tmp_path: Path, monkeypatch) -> None
     controller = TrackingReviewController(frame_reader=_gated_reader(gate))
     page = TrackingReviewPage(controller)
     page.open_run(s3_dir)
+    wait_until(lambda: page.controller.session is not None)
     wait_until(gate.entered.is_set)
     # Hold the first decode so later scrub requests coalesce.
     for frame_idx in (3, 5, 7, 9):
@@ -183,6 +185,7 @@ def test_manual_edit_and_pose_source_invalidate_pending(
     controller = TrackingReviewController(frame_reader=_gated_reader(gate))
     page = TrackingReviewPage(controller)
     page.open_run(s3_dir)
+    wait_until(lambda: page.controller.session is not None)
     wait_until(gate.entered.is_set)
     first_revision = controller.edit_revision
     stale_identity = controller.active_frame_identity
@@ -238,6 +241,12 @@ def test_session_switch_rejects_stale_snapshot(tmp_path: Path, monkeypatch) -> N
 
     page.open_run(second_dir)
     assert controller.session_generation == first_generation + 1
+    wait_until(
+        lambda: (
+            controller.session is not None
+            and controller.session.run_dir.resolve() == second_dir.resolve()
+        )
+    )
     assert controller.session is not None
     assert controller.session.run_dir.resolve() == second_dir.resolve()
     stale_snap = FrameRenderSnapshot(
@@ -275,6 +284,7 @@ def test_safe_worker_shutdown(tmp_path: Path, monkeypatch) -> None:
     controller = TrackingReviewController(frame_reader=_gated_reader(gate))
     page = TrackingReviewPage(controller)
     page.open_run(s3_dir)
+    wait_until(lambda: page.controller.session is not None)
     wait_until(gate.entered.is_set)
     assert page.has_running_task is True
     gate.release()
@@ -300,6 +310,7 @@ def test_shutdown_timeout_retains_worker_until_completion(
     controller = TrackingReviewController(frame_reader=_gated_reader(gate))
     page = TrackingReviewPage(controller)
     page.open_run(s3_dir)
+    wait_until(lambda: page.controller.session is not None)
     wait_until(gate.entered.is_set)
     assert page.has_running_task is True
 
@@ -343,6 +354,7 @@ def test_frame_dependent_edits_blocked_while_display_lags(
     page = TrackingReviewPage(controller)
     page.status_message.connect(messages.append)
     page.open_run(s3_dir)
+    wait_until(lambda: page.controller.session is not None)
     wait_until(gate.entered.is_set)
     gate.release()
     _wait_displayed(page, 0)

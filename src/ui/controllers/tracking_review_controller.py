@@ -97,6 +97,27 @@ class FrameRenderSnapshot:
     error: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class OpenRequestIdentity:
+    """Identity used to reject stale asynchronous S3 open results."""
+
+    request_id: str
+    generation: int
+    target: Path
+    open_kind: str
+
+
+@dataclass(frozen=True, slots=True)
+class OpenSnapshot:
+    """Filesystem / session-load payload collected off the GUI thread."""
+
+    identity: OpenRequestIdentity
+    project: TrackingCorrectionProjectSummary | None
+    session: TrackingReviewSession | None
+    error: str | None = None
+    empty_reviewable: bool = False
+
+
 class TrackingReviewController:
     """Load an S3 run, navigate prepared frames, and accept tracking."""
 
@@ -114,6 +135,9 @@ class TrackingReviewController:
         self._last_error: str | None = None
         self._playback: PlaybackTimingState | None = None
         self._session_generation = 0
+        self._open_generation = 0
+        self._open_running = False
+        self._active_open_identity: OpenRequestIdentity | None = None
         self._frame_generation = 0
         self._edit_revision = 0
         self._active_frame_identity: FrameRequestIdentity | None = None
@@ -144,6 +168,14 @@ class TrackingReviewController:
     @property
     def session_generation(self) -> int:
         return self._session_generation
+
+    @property
+    def open_running(self) -> bool:
+        return self._open_running
+
+    @property
+    def active_open_identity(self) -> OpenRequestIdentity | None:
+        return self._active_open_identity
 
     @property
     def frame_generation(self) -> int:
@@ -237,6 +269,139 @@ class TrackingReviewController:
             with suppress(OSError):
                 self.project = summarize_tracking_correction_project(project_root)
         return self.session
+
+    def prepare_open_project(self, session_root: Path) -> OpenRequestIdentity:
+        """Bind an S3 project-open request without scanning yet."""
+
+        return self._prepare_open(Path(session_root), open_kind="project")
+
+    def prepare_open_run(self, s3_run_dir: Path) -> OpenRequestIdentity:
+        """Bind an S3 run-open request without loading artifacts yet."""
+
+        return self._prepare_open(Path(s3_run_dir), open_kind="run")
+
+    def _prepare_open(self, target: Path, *, open_kind: str) -> OpenRequestIdentity:
+        self.stop_playback()
+        self.abandon_pending_frame()
+        self._bump_session_generation()
+        self._open_generation += 1
+        identity = OpenRequestIdentity(
+            request_id=str(uuid4()),
+            generation=self._open_generation,
+            target=target.expanduser().resolve(strict=False),
+            open_kind=open_kind,
+        )
+        self._active_open_identity = identity
+        self._open_running = True
+        return identity
+
+    def collect_open_snapshot(self, identity: OpenRequestIdentity) -> OpenSnapshot:
+        """Discover or load an S3 review session off the GUI thread.
+
+        Reads no mutable controller state and touches no Qt objects.
+        """
+
+        if identity.open_kind == "project":
+            try:
+                summary = summarize_tracking_correction_project(identity.target)
+            except OSError as exc:
+                return OpenSnapshot(
+                    identity=identity,
+                    project=None,
+                    session=None,
+                    error=f"Could not open project directory: {exc}",
+                )
+            reviewable = summary.reviewable_runs
+            if not reviewable:
+                return OpenSnapshot(
+                    identity=identity,
+                    project=summary,
+                    session=None,
+                    empty_reviewable=True,
+                )
+            return self._collect_loaded_run(
+                identity, reviewable[0].run_dir, project=summary
+            )
+        return self._collect_loaded_run(identity, identity.target, project=None)
+
+    def _collect_loaded_run(
+        self,
+        identity: OpenRequestIdentity,
+        s3_run_dir: Path,
+        *,
+        project: TrackingCorrectionProjectSummary | None,
+    ) -> OpenSnapshot:
+        try:
+            session = load_review_session(s3_run_dir)
+        except TrackingCorrectionError as exc:
+            return OpenSnapshot(
+                identity=identity,
+                project=project,
+                session=None,
+                error=str(exc),
+            )
+        project_root: Path | None = None
+        if session.run_dir.parent.name == "tracking_correction":
+            candidate = session.run_dir.parent.parent
+            if candidate.is_dir():
+                project_root = candidate
+        if project_root is None:
+            project_root = session.session_root
+        resolved_project = project
+        if project_root is not None:
+            with suppress(OSError):
+                resolved_project = summarize_tracking_correction_project(project_root)
+        return OpenSnapshot(
+            identity=identity,
+            project=resolved_project,
+            session=session,
+        )
+
+    def apply_open_snapshot(self, snapshot: OpenSnapshot) -> bool:
+        """Apply an open result only when its generation is still current."""
+
+        if not self._is_current_open_result(snapshot.identity):
+            return False
+        self._open_running = False
+        self._active_open_identity = None
+        if snapshot.error is not None and snapshot.session is None:
+            self._last_error = snapshot.error
+            if snapshot.project is not None:
+                self.project = snapshot.project
+            return True
+        if snapshot.project is not None:
+            self.project = snapshot.project
+        if snapshot.session is not None:
+            self.stop_playback()
+            self.session = snapshot.session
+            self._last_error = None
+            self._last_frame_error = None
+            self._displayed_frame_idx = None
+        elif snapshot.empty_reviewable:
+            self._last_error = None
+        return True
+
+    def record_open_failure(
+        self, message: str, *, expected_identity: OpenRequestIdentity | None
+    ) -> bool:
+        """Record an open failure when the request is still current."""
+
+        if not self._is_current_open_result(expected_identity):
+            return False
+        self._open_running = False
+        self._active_open_identity = None
+        self._last_error = message
+        return True
+
+    def _is_current_open_result(self, expected: OpenRequestIdentity | None) -> bool:
+        if expected is None:
+            return False
+        active = self._active_open_identity
+        if active is None:
+            return False
+        if expected.request_id != active.request_id:
+            return False
+        return expected.generation == self._open_generation
 
     def require_session(self) -> TrackingReviewSession:
         if self.session is None:

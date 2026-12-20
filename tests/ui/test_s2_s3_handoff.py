@@ -109,6 +109,7 @@ def test_selecting_valid_completed_s2_enables_s3_action(tmp_path: Path) -> None:
     controller.select_run(s2_run.name)
     page = PoseInferencePage(controller)
     page.refresh_from_state()
+    _wait_until(lambda: not page.has_running_task)
 
     assert controller.selected_run_can_feed_s3() is True
     assert page.continue_s3_button.isEnabled() is True
@@ -129,6 +130,7 @@ def test_invalid_s2_keeps_s3_disabled_with_reason(tmp_path: Path) -> None:
     controller.select_run(s2_run.name)
     page = PoseInferencePage(controller)
     page.refresh_from_state()
+    _wait_until(lambda: not page.has_running_task)
 
     assert controller.selected_run_can_feed_s3() is False
     reason = controller.selected_run_s3_unavailable_reason()
@@ -180,6 +182,7 @@ def test_existing_s3_opens_without_rerun(tmp_path: Path) -> None:
     controller.select_run(s2_run.name)
     page = PoseInferencePage(controller)
     page.refresh_from_state()
+    _wait_until(lambda: not page.has_running_task)
 
     assert page.continue_s3_button.text() == "Open Subsystem 3"
     assert page.continue_s3_button.isEnabled() is True
@@ -227,6 +230,7 @@ def test_new_s3_run_becomes_reviewable_via_main_window(tmp_path: Path) -> None:
     _wait_until(lambda: not window.pose_page.has_running_task)
     pose_controller.select_run(s2_run.name)
     window.pose_page.refresh_from_state()
+    _wait_until(lambda: not window.pose_page.has_running_task)
     assert window.pose_page.continue_s3_button.isEnabled() is True
 
     window.pose_page.continue_s3_button.click()
@@ -234,6 +238,7 @@ def test_new_s3_run_becomes_reviewable_via_main_window(tmp_path: Path) -> None:
     release.set()
     _wait_until(lambda: not window.pose_page.task_runner.is_running, timeout_sec=30)
     _wait_until(lambda: window.pages.currentWidget() is window.s3_shell)
+    _wait_until(lambda: window.review_page.controller.session is not None)
 
     assert window.review_page.controller.session is not None
     assert window.review_page.controller.session.run_dir.name.endswith("20260301T150000")
@@ -274,6 +279,7 @@ def test_s3_busy_indicator_disables_action_and_restores_on_success(
     pose_controller.select_run(s2_run.name)
     page = window.pose_page
     page.refresh_from_state()
+    _wait_until(lambda: not page.has_running_task)
 
     page.continue_s3_button.click()
     _wait_until(lambda: page.task_runner.is_running)
@@ -313,6 +319,7 @@ def test_s3_busy_indicator_restores_controls_on_failure(tmp_path: Path) -> None:
     pose_controller.select_run(s2_run.name)
     page.show()
     page.refresh_from_state()
+    _wait_until(lambda: not page.has_running_task)
 
     page.continue_s3_button.click()
     _wait_until(lambda: page.task_runner.is_running)
@@ -321,6 +328,7 @@ def test_s3_busy_indicator_restores_controls_on_failure(tmp_path: Path) -> None:
 
     release.set()
     _wait_until(lambda: not page.task_runner.is_running, timeout_sec=5)
+    _wait_until(lambda: not page.has_running_task)
 
     assert page.s3_progress.isHidden() is True
     assert page.s3_stage_label.isHidden() is True
@@ -381,12 +389,12 @@ def test_single_selection_enables_s3_without_double_click(tmp_path: Path) -> Non
     _APPLICATION.processEvents()
 
     page.runs_table.selectRow(0)
-    _APPLICATION.processEvents()
+    _wait_until(lambda: not page.has_running_task)
     assert controller.state.selected_run_id == s2_run.name
     assert page.continue_s3_button.isEnabled() is True
 
     page.runs_table.selectRow(1)
-    _APPLICATION.processEvents()
+    _wait_until(lambda: not page.has_running_task)
     assert controller.state.selected_run_id == second.name
     assert page.continue_s3_button.isEnabled() is False
     reason = controller.selected_run_s3_unavailable_reason()

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import time
 from pathlib import Path
@@ -375,6 +374,18 @@ class CombinedFeaturesPage(QWidget):
             return
         self.registry_path.clear()
         self._apply_settings()
+
+    def _rediscover_after_task_outcome(self) -> None:
+        """Refresh discovery off the GUI thread after cancel or failure."""
+
+        if self.controller.state.session_root is None:
+            return
+        try:
+            identity = self.controller.begin_discovery()
+        except CombinedFeaturesUiError as exc:
+            self.status_message.emit(str(exc))
+            return
+        self._start_discovery_task(identity)
 
     def _refresh_discovery(self) -> None:
         if self.controller.state.task_running or self.task_runner.is_running:
@@ -874,8 +885,7 @@ class CombinedFeaturesPage(QWidget):
             )
             if run.status == STATUS_CANCELED
         )
-        with contextlib.suppress(CombinedFeaturesUiError):
-            self.controller.refresh_discovery()
+        self._rediscover_after_task_outcome()
         self.refresh_from_state()
         if canceled:
             retained = self._retained_canceled_run_evidence(prior_canceled_ids)

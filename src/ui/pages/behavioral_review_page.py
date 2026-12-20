@@ -103,7 +103,12 @@ from ui.controllers.behavioral_review_controller import (
     WindowRequestIdentity,
     WindowSnapshot,
 )
-from ui.controllers.pi_report_controller import PiReportController, PiReportUiError
+from ui.controllers.pi_report_controller import (
+    PiReportController,
+    PiReportDiscoveryIdentity,
+    PiReportDiscoverySnapshot,
+    PiReportUiError,
+)
 from ui.controllers.pi_report_support import PiReportRequestIdentity, PiReportUiSettings
 from ui.tasks import (
     GuiTaskContext,
@@ -175,7 +180,9 @@ class BehavioralReviewPage(QWidget):
         self.edit_runner = GuiTaskRunner(self)
         self.publish_runner = GuiTaskRunner(self)
         self.pi_report_runner = GuiTaskRunner(self)
+        self.pi_discovery_runner = GuiTaskRunner(self)
         self.legacy_csv_runner = GuiTaskRunner(self)
+        self._active_pi_discovery_identity: PiReportDiscoveryIdentity | None = None
         self._syncing_widgets = False
         self._last_running_state = False
         self._playing = False
@@ -235,6 +242,8 @@ class BehavioralReviewPage(QWidget):
             or self.edit_runner.is_running
             or self.publish_runner.is_running
             or self.pi_report_runner.is_running
+            or self.pi_discovery_runner.is_running
+            or self.pi_report_controller.discovery_running
             or state.task_running
             or state.discovery_running
             or state.open_running
@@ -4181,11 +4190,106 @@ class BehavioralReviewPage(QWidget):
         self._sync_pi_selected_bout_labels()
         self._update_enabled()
 
+    def _ensure_pi_report_discovery(self, *, force: bool) -> None:
+        """Refresh PI-report discovery, skipping a redundant same-session rescan."""
+
+        state = self.controller.state
+        pi = self.pi_report_controller
+        if pi.state.task_running:
+            return
+        if not force and pi.discovery_matches(state.session_root):
+            return
+        if (
+            not force
+            and pi.discovery_running
+            and pi._active_discovery_identity is not None
+            and pi._active_discovery_identity.session_root == (
+                None
+                if state.session_root is None
+                else Path(state.session_root).expanduser().resolve(strict=False)
+            )
+        ):
+            return
+        identity = pi.begin_discovery(state.session_root)
+        self._start_pi_discovery_task(identity)
+
+    def _start_pi_discovery_task(self, identity: PiReportDiscoveryIdentity) -> None:
+        self._active_pi_discovery_identity = identity
+        self._emit_running_changed()
+        if self.pi_discovery_runner.is_running:
+            return
+        context = GuiTaskContext(
+            task_id=uuid4().hex,
+            task_kind=GuiTaskKind.PI_REPORT_DISCOVERY,
+            project_dir=identity.session_root,
+            raw_video_path=None,
+            generation=identity.generation,
+        )
+
+        def _operation() -> PiReportDiscoverySnapshot:
+            return self.pi_report_controller.collect_discovery_snapshot(identity)
+
+        try:
+            self.pi_discovery_runner.start(
+                _operation,
+                task_name="S10 PI report discovery",
+                context=context,
+                on_success=lambda result: self._on_pi_discovery_success(result, identity),
+                on_error=lambda exc: self._on_pi_discovery_error(exc, identity),
+                on_finished=lambda: self._on_pi_discovery_finished(identity),
+            )
+        except TaskAlreadyRunningError:
+            return
+
+    def _on_pi_discovery_success(
+        self, result: object, identity: PiReportDiscoveryIdentity
+    ) -> None:
+        if not isinstance(result, PiReportDiscoverySnapshot):
+            self.unexpected_error.emit(
+                f"Unexpected PI report discovery result type: {type(result)!r}"
+            )
+            return
+        if not self.pi_report_controller.apply_discovery_snapshot(result):
+            self.status_message.emit(
+                "Ignored stale PI report discovery after session change."
+            )
+            return
+        self._populate_pi_reports_table()
+        self._update_enabled()
+
+    def _on_pi_discovery_error(
+        self, exc: BaseException, identity: PiReportDiscoveryIdentity
+    ) -> None:
+        message = str(exc)
+        if not self.pi_report_controller.record_discovery_failure(
+            message, expected_identity=identity
+        ):
+            return
+        self.status_message.emit(f"PI report discovery failed: {message}")
+
+    def _on_pi_discovery_finished(self, identity: PiReportDiscoveryIdentity) -> None:
+        latest = self.pi_report_controller._active_discovery_identity
+        if (
+            self.pi_report_controller.discovery_running
+            and latest is not None
+            and latest.request_id != identity.request_id
+        ):
+            self._start_pi_discovery_task(latest)
+            return
+        if (
+            self._active_pi_discovery_identity is not None
+            and identity.request_id == self._active_pi_discovery_identity.request_id
+        ):
+            self._active_pi_discovery_identity = None
+        self._emit_running_changed()
+
     def _sync_pi_report_from_state(self) -> None:
         state = self.controller.state
         pi = self.pi_report_controller.state
         if state.session_root is not None and not pi.task_running:
-            self.pi_report_controller.refresh_discovery(state.session_root)
+            self._ensure_pi_report_discovery(force=False)
+        elif state.session_root is None:
+            self.pi_report_controller.refresh_discovery(None)
         self._sync_pi_source_identity()
         self._sync_pi_selected_bout_labels()
         self._populate_pi_reports_table()
@@ -4300,10 +4404,8 @@ class BehavioralReviewPage(QWidget):
         self.pi_report_controller.select_report(text)
 
     def _refresh_pi_reports(self) -> None:
-        root = self.controller.state.session_root
-        self.pi_report_controller.refresh_discovery(root)
-        self._populate_pi_reports_table()
-        self.status_message.emit("PI report discovery refreshed.")
+        self._ensure_pi_report_discovery(force=True)
+        self.status_message.emit("PI report discovery started in background…")
 
     def _selected_legacy_csv_pose_run_dir(self) -> str | None:
         if not self.legacy_csv_pose_combo.isVisible():
@@ -4502,8 +4604,7 @@ class BehavioralReviewPage(QWidget):
                 f"Reviewed overlay media failed: {result.error_message}"
             )
         if self.controller.state.session_root is not None:
-            self.pi_report_controller.refresh_discovery(self.controller.state.session_root)
-            self._populate_pi_reports_table()
+            self._ensure_pi_report_discovery(force=True)
         self._update_enabled()
 
     def _on_reviewed_overlay_media_error(self, exc: BaseException) -> None:
@@ -4662,7 +4763,7 @@ class BehavioralReviewPage(QWidget):
         )
         if not accepted:
             return
-        self.pi_report_controller.refresh_discovery(identity.session_root)
+        self._ensure_pi_report_discovery(force=True)
         self.refresh_from_state()
         self.status_message.emit(
             f"PI report exported: {result.report_id} ({result.n_bouts} bouts)"
@@ -4680,7 +4781,7 @@ class BehavioralReviewPage(QWidget):
         )
         if not accepted:
             return
-        self.pi_report_controller.refresh_discovery(identity.session_root)
+        self._ensure_pi_report_discovery(force=True)
         self.refresh_from_state()
         title = "PI report canceled" if canceled else "PI report failed"
         if canceled or isinstance(exc, (PiReportUiError, BehavioralReviewError)):

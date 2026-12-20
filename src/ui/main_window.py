@@ -1786,8 +1786,8 @@ class MainWindow(QMainWindow):
             event.ignore()
             self._close_after_s3_task = True
             self.statusBar().showMessage(
-                "S3 frame decode is active and has no safe cancellation hook. "
-                "The window remains responsive and will close when the decoder "
+                "S3 open or frame decode is active and has no safe cancellation hook. "
+                "The window remains responsive and will close when that work "
                 "finishes. A stalled NAS seek may delay shutdown until OpenCV returns."
             )
             return

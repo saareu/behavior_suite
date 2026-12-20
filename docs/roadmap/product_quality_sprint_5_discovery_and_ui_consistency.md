@@ -1,18 +1,21 @@
 # Product Quality Sprint 5 — Discovery Cost & UI Consistency
 
-**Status:** Planned after Product Quality Sprint 4; scope recovered; implementation
-architecture **not** finalized.  
-**Date:** 2026-12-15  
-**Baseline (roadmap lock):** `85eff9576dbc70558dd0861bc08cf656b30d8c20`  
+**Status:** Authorized. Phase 0 accepted. Architectural decisions locked.
+Increment A (GUI-thread isolation) is **accepted and integrated**.
+Increments B–F are not started. Sprint 5 is **not** complete.  
+**Date:** 2026-12-20  
+**Baseline (Phase 0 / Increment A):** `d087f1c150cc9d3245820d8003ba24d49e2e961a`  
 **Scope:** Discovery cost reduction and cross-subsystem UI consistency (original
 post-C3 P2 package).  
-**Authority:** Recovered original post-C3 audit scope; Decision 6 authorizes this
-binding roadmap document. Do **not** redesign or implement from this document.  
+**Authority:** Phase 0 Architecture, Performance and UI Consistency Audit
+accepted; Increment A authorized, verified, and integrated under the decisions
+below.  
 **Related:** [`active_development_priority.md`](active_development_priority.md),
 [`product_quality_sprint_4_workflow_continuity.md`](product_quality_sprint_4_workflow_continuity.md),
 [`product_quality_sprint_1_async_discovery.md`](product_quality_sprint_1_async_discovery.md).
 
-Do **not** begin Product Quality Sprint 5 implementation from this document.
+Do **not** begin Increments B–F from this document.
+Do **not** mark Sprint 5 complete.
 Do **not** mark the S10 Bulk Review MVP complete.
 
 ---
@@ -23,17 +26,160 @@ Improve laboratory discovery cost and operator-facing UI consistency after
 workflow Continuity (Sprint 4), without weakening eligibility, provenance, or
 source-selection contracts.
 
-This document locks the **recovered original scope** only. Implementation
-architecture, module boundaries, and increment plans remain open until a later
-authorized design pass.
+---
+
+## Locked architectural decisions (2026-12-17)
+
+These decisions authorize Sprint 5 and bind Increment A. They do not authorize
+Increments B–F.
+
+1. Preserve authoritative scientific validation, provenance, and dependency
+   checks.
+2. Prefer operation-scoped validation reuse.
+3. Retain the existing process-local cache for now, but explicitly audit
+   whether its fingerprint keys cover all relevant transitive dependencies
+   before expanding its use.
+4. Do not introduce persistent or TTL-based scientific eligibility caches.
+5. For Increment B, investigate listing S9 packaging candidates separately
+   from fully validating the selected source. Unvalidated candidates must
+   never be represented as confirmed eligible.
+6. Preserve authoritative validation at scientific execution and publication
+   boundaries.
+7. Prefer inline discovery errors.
+8. Retain S2/S4 hard-navigation locks for now.
+9. Discovery cancellation may be introduced only through existing task
+   infrastructure with safe cancellation and stale-result handling.
+10. S10 Refresh discovery must not silently close an active draft or release
+    WriterLock.
+11. Responsive layout correction, including the S10 Bulk minimum-height
+    restriction, is included in Increment E.
+12. No NAS session copying is authorized.
+13. No broad Qt teardown or WriterLock redesign.
+14. Reuse existing task runners and page-local status ownership.
+
+---
+
+## Increment plan
+
+| Increment | Scope | Status |
+| --- | --- | --- |
+| A | GUI-thread isolation of remaining expensive session-open, handoff, rediscovery, and redundant PI-report refresh work | **Accepted and integrated** |
+| B | S9 candidate listing vs selected-source validation; memoization audit before cache expansion | Not started |
+| C | Inline discovery-error consistency | Not started |
+| D | Shared status-strip / remaining UI consistency | Not started |
+| E | Responsive layout, including S10 Bulk minimum-height | Not started |
+| F | Remaining Sprint 5 verification and acceptance | Not started |
+
+### Increment A — GUI-thread isolation
+
+Move these expensive operations off the GUI thread:
+
+1. S2 post-apply handoff validation.
+2. S1 and S3 session-opening discovery work.
+3. S4/S5/S6 post-cancellation and post-failure rediscovery.
+4. S10 PI-report discovery triggered by UI refresh, where safe and
+   demonstrably redundant.
+
+Constraints:
+
+- Separate filesystem and scientific validation work from Qt widget updates.
+  Never move `QWidget` operations to worker threads.
+- Reuse existing `GuiTaskRunner`, controller interfaces, request identity, and
+  stale-result rejection.
+- Preserve existing source-selection behavior, cancellation semantics, hard
+  locks, session lifecycle, and scientific validation.
+- Do not introduce automatic scientific processing.
+- Keep synchronous controller APIs for tests and headless use. Pages schedule
+  collect-on-worker / apply-on-GUI work.
+- Do not change S10 Refresh so that it closes a draft or releases WriterLock.
+  Decision 10 remains binding; Increment A item 4 is PI-report discovery only.
+
+**Increment A status: accepted and integrated** against baseline
+`d087f1c150cc9d3245820d8003ba24d49e2e961a`. Final concurrency and lifecycle
+verification found no blocking defect. No new concurrency infrastructure was
+introduced.
+
+#### Verification (2026-12-20)
+
+Focused coverage used deterministic `Gate` barriers rather than timing sleeps.
+
+| Area | Result |
+| --- | --- |
+| S2 handoff identity | Changing the selected run while handoff validation is in flight cannot apply a stale result, change eligibility, or authorize Continue for a different run. Post-run S3 navigation still lands on the completed review session. |
+| S1/S3 controller isolation | Stale open workers do not mutate live controller/session state before rejection. Overlapping opens, failed opens, retry, and close during an in-flight S3 open were covered. Widget updates remained on the GUI thread. |
+| S4/S5/S6 serialization | Post-cancellation and post-failure rediscovery cannot re-enable scientific execution while the previous runner is still active. S2/S4 hard navigation locks and existing cancellation semantics were preserved. |
+| S10 PI discovery | Stale-session and out-of-order completion were rejected. PI summary refresh runs after successful report creation and explicit refresh. Same-session reuse does not suppress those necessary updates. Draft/WriterLock refresh semantics were not modified. |
+
+Suites:
+
+- `tests/ui/test_increment_a_gui_isolation.py`
+- `tests/ui/test_increment_a_concurrency_verification.py`
+- Related S2/S3 handoff, S3 video, S4/S5/S6 discovery/cancellation, PI GUI,
+  and Sprint 4 stabilization regressions
+
+Recorded process outcomes for this verification: **14** focused concurrency
+tests passed (exit **0**); **140** related GUI/regression tests passed
+(exit **0**). Known Qt native-abort debt remains disclosed separately and is
+not reclassified by these clean exits.
+
+#### Measured performance (Session E, offscreen Qt)
+
+Session: `test_cases/E_full_session_integration`.  
+Mode: `QT_QPA_PLATFORM=offscreen`. Visible Windows GUI operator pass was not
+run in this environment.
+
+Sprint 1 left S2 selection-time S3 handoff validation on the GUI thread
+(~0.8–2.7 s first-paint delay; very low timer-tick counts). Increment A moves
+that work off the GUI thread.
+
+| Path | Entry return | Until idle | Event-loop ticks while waiting |
+| --- | ---: | ---: | ---: |
+| S2 cold `set_session` (includes async handoff) | 3.1 ms | 3008 ms | 137 |
+| S2 warm `set_session` | 2.7 ms | 1320 ms | 44 |
+| S2 handoff only, after discovery | — | 1231 ms | 33 |
+| S1 project open | 1.0 ms | 382 ms | — |
+| S3 session open | 1.0 ms | 4655 ms | — |
+| S4 cold `set_session` | 13.0 ms | 464 ms | 14 |
+| S5 cold `set_session` | 2.0 ms | 5154 ms | 311 |
+| S6 cold `set_session` | 2.4 ms | 3352 ms | 94 |
+| S10 PI discovery after `refresh_from_state` | 71.8 ms page refresh | 15 ms PI idle | — |
+| S10 explicit PI refresh schedule | 0.9 ms | — | — |
+
+Interpretation: page entry points return immediately; scientific duration is
+intentionally similar; the GUI event loop continues during S2 handoff. Same-
+session S10 `refresh_from_state` returned in 50.7 ms and did not start a
+redundant PI scan. Explicit PI refresh and successful report creation still
+force a new scan.
+
+#### Remaining Increment A limitations
+
+- Headless/controller APIs remain synchronous for tests.
+- S2 `finish_run` / Continue `build_s3_handoff` still perform authoritative
+  discovery or handoff validation on the calling thread at the execution
+  boundary.
+- S4/S5/S6 successful-run rediscovery still uses the existing synchronous
+  `refresh_discovery()` path; Increment A moved only post-cancellation and
+  post-failure rediscovery.
+- Destroying a page while its open/discovery/`QThread` is still running remains
+  unsafe; MainWindow close waits on `has_running_task`.
+- S2/S4 hard-navigation locks remain in force while discovery, handoff, or
+  rediscovery is active.
+- Cooperative cancellation only; stale-result discard is the safety net when
+  workers cannot be interrupted mid-validation.
+- S10 Refresh discovery must still not silently close an active draft or
+  release WriterLock. That draft/WriterLock refresh issue remains **explicitly
+  outstanding** and was not modified in Increment A.
+- Known Windows/Qt native teardown aborts remain unresolved disclosed debt.
+  Do not classify aborting runs as passed. The aborted
+  `test_open_in_editor_and_conflict_navigate_to_timeline` run remains **not
+  passed**.
 
 ---
 
 ## Recovered original scope (post-C3 audit)
 
 **Source of truth:** Post-C3 System Architecture, Usability and Performance Audit
-recommendation (accepted before Product Quality Sprint 1). No committed Sprint 5
-roadmap existed before this document.
+recommendation (accepted before Product Quality Sprint 1).
 
 ### Sprint 5 — Discovery cost & UI consistency (P2)
 
@@ -46,7 +192,7 @@ roadmap existed before this document.
 
 ---
 
-## Gap status at roadmap lock (informational)
+## Gap status at original roadmap lock (informational)
 
 | Requirement | Status at baseline | Notes |
 | --- | --- | --- |
@@ -56,20 +202,15 @@ roadmap existed before this document.
 | S9 discovery scaling | Outstanding | ZoneInfo timestamp sort compatibility is **not** Sprint 5 scaling |
 | Async discovery theme | Partially satisfied by PQ Sprint 1 | S2/S4/S5/S6 async discovery/open does not close Sprint 5 |
 
-These notes are recovery facts only. They do **not** authorize implementation
-choices or claim partial Sprint 5 completion.
-
 ---
 
-## Acceptance direction (scope-level, not finalized)
+## Acceptance direction
 
-When Sprint 5 is later designed and authorized, acceptance should demonstrate
-measured discovery and UI-consistency improvements without weakening
-eligibility, lineage, or explicit source-selection contracts. Exact metrics,
-modules, tests, and operator checklist remain **to be designed**.
-
-Prefer sequencing after Product Quality Sprint 4 Continuity unless laboratory
-pain elevates discovery/UI consistency earlier under a separate authorization.
+Acceptance must demonstrate measured discovery and UI-consistency improvements
+without weakening eligibility, lineage, or explicit source-selection contracts.
+Increment A acceptance is GUI isolation with Session E before/after
+measurement, eligibility equivalence, stale-result rejection, and recorded
+test process exit codes.
 
 ---
 
@@ -77,33 +218,23 @@ pain elevates discovery/UI consistency earlier under a separate authorization.
 
 | Dependency | Role |
 | --- | --- |
-| Product Quality Sprint 4 | Preferred predecessor (Continuity) |
+| Product Quality Sprint 4 | Predecessor (Continuity), complete and accepted |
 | Product Quality Sprint 1 | Related async discovery work; does not close Sprint 5 |
 | Existing eligibility / discovery contracts | Must remain authoritative |
 
 ---
 
-## Explicit non-goals (this document)
+## Explicit non-goals
 
-- Finalizing Sprint 5 implementation architecture, increments, or module plans.
-- Beginning Sprint 5 coding, tests, or UI redesign.
-- Absorbing S10 Bulk Review remaining functional human acceptance.
-- Absorbing general technical debt (atomic replace, Qt teardown, WriterLock
-  multi-host, Force Override, live overlays, U6, D0-C).
-- Treating S9 ZoneInfo discovery-sort compatibility as Sprint 5 scaling closure.
+- Beginning Increments B–F.
+- Expanding process-local cache use before the Increment B fingerprint audit.
+- Persistent or TTL scientific eligibility caches.
+- Representing unvalidated S9 candidates as confirmed eligible.
+- S10 Refresh closing an active draft or releasing WriterLock.
+- Responsive layout work (Increment E), including S10 Bulk minimum-height.
+- NAS session copying.
+- Broad Qt teardown or WriterLock redesign.
+- Automatic scientific processing.
+- Marking Sprint 5 complete.
 - Marking the S10 Bulk Review MVP complete.
 - Creating a release tag from this document.
-
----
-
-## Open design work (deferred)
-
-Before implementation, a separate authorized design pass must define:
-
-1. Which eligibility surfaces gain memoization and invalidation rules.
-2. Shared status-strip ownership and placement across S1–S10.
-3. Inline-error conventions vs existing modal patterns.
-4. S9 discovery scaling approach and measurement plan.
-5. Interaction with Product Quality Sprint 1 async discovery without regressing
-   request-identity / stale-discard contracts.
-6. Automated and human acceptance gates with concrete thresholds.

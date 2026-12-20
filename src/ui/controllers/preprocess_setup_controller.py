@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn, cast
+from uuid import uuid4
 
 import numpy as np
 from pydantic import ValidationError
@@ -81,6 +82,25 @@ class RawFrameReadResult:
     frame: np.ndarray
 
 
+@dataclass(frozen=True, slots=True)
+class ProjectOpenIdentity:
+    """Identity used to reject stale asynchronous S1 project-open results."""
+
+    request_id: str
+    generation: int
+    project_dir: Path
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectOpenSnapshot:
+    """Validated project plus compact hydration, collected off the GUI thread."""
+
+    identity: ProjectOpenIdentity
+    project: Project | None
+    hydration: ProjectHydrationResult | None
+    error: str | None = None
+
+
 class PreprocessSetupController:
     """Coordinate setup state through existing typed core APIs."""
 
@@ -102,6 +122,9 @@ class PreprocessSetupController:
         self._pre_crop_resolver = pre_crop_resolver
         self._raw_frame_reader = raw_frame_reader
         self.task_coordinator = task_coordinator or GuiTaskCoordinator()
+        self._project_open_generation = 0
+        self._project_open_running = False
+        self._active_project_open_identity: ProjectOpenIdentity | None = None
 
     @staticmethod
     def default_config_path() -> Path:
@@ -162,17 +185,96 @@ class PreprocessSetupController:
         return project
 
     def open_project(self, project_dir: Path) -> Project:
-        """Open a validated project and reset downstream state."""
+        """Open a validated project and reset downstream state (sync)."""
+
+        identity = self.prepare_open_project(project_dir)
+        snapshot = self.collect_open_project_snapshot(identity)
+        if not self.apply_open_project_snapshot(snapshot):
+            raise SetupValidationError("Ignored stale project-open result.")
+        if snapshot.error is not None or snapshot.project is None:
+            raise SetupValidationError(
+                snapshot.error or f"Could not open project: {project_dir}"
+            )
+        return snapshot.project
+
+    @property
+    def project_open_running(self) -> bool:
+        return self._project_open_running
+
+    def prepare_open_project(self, project_dir: Path) -> ProjectOpenIdentity:
+        """Bind an S1 project-open request without validating yet."""
+
+        self._project_open_generation += 1
+        identity = ProjectOpenIdentity(
+            request_id=str(uuid4()),
+            generation=self._project_open_generation,
+            project_dir=Path(project_dir).expanduser().resolve(strict=False),
+        )
+        self._active_project_open_identity = identity
+        self._project_open_running = True
+        return identity
+
+    def collect_open_project_snapshot(
+        self, identity: ProjectOpenIdentity
+    ) -> ProjectOpenSnapshot:
+        """Validate the project and load compact hydration off the GUI thread."""
 
         try:
-            project = self._project_service.open_project(project_dir)
+            project = self._project_service.open_project(identity.project_dir)
+            hydration = load_project_hydration(get_preprocess_dir(project))
         except (ProjectError, OSError, ValueError) as exc:
-            self._validation_failure(f"Could not open project: {exc}", exc)
-        self._set_project(project)
-        self._apply_project_hydration(
-            load_project_hydration(get_preprocess_dir(project))
+            return ProjectOpenSnapshot(
+                identity=identity,
+                project=None,
+                hydration=None,
+                error=f"Could not open project: {exc}",
+            )
+        return ProjectOpenSnapshot(
+            identity=identity,
+            project=project,
+            hydration=hydration,
         )
-        return project
+
+    def apply_open_project_snapshot(self, snapshot: ProjectOpenSnapshot) -> bool:
+        """Apply an open result only when its generation is still current."""
+
+        if not self._is_current_project_open_result(snapshot.identity):
+            return False
+        self._project_open_running = False
+        self._active_project_open_identity = None
+        if snapshot.error is not None or snapshot.project is None:
+            self.state.last_validation_error = (
+                snapshot.error or "Could not open project."
+            )
+            return True
+        self._set_project(snapshot.project)
+        if snapshot.hydration is not None:
+            self._apply_project_hydration(snapshot.hydration)
+        return True
+
+    def record_open_project_failure(
+        self, message: str, *, expected_identity: ProjectOpenIdentity | None
+    ) -> bool:
+        """Record an open failure when the request is still current."""
+
+        if not self._is_current_project_open_result(expected_identity):
+            return False
+        self._project_open_running = False
+        self._active_project_open_identity = None
+        self.state.last_validation_error = message
+        return True
+
+    def _is_current_project_open_result(
+        self, expected: ProjectOpenIdentity | None
+    ) -> bool:
+        if expected is None:
+            return False
+        active = self._active_project_open_identity
+        if active is None:
+            return False
+        if expected.request_id != active.request_id:
+            return False
+        return expected.generation == self._project_open_generation
 
     def _set_project(self, project: Project) -> None:
         self.cancel_active_input_tasks()

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import time
 from pathlib import Path
 from uuid import uuid4
@@ -294,6 +293,18 @@ class PoseFinalizationPage(QWidget):
         if request_shared_session(self, text):
             return
         self.set_session(text)
+
+    def _rediscover_after_task_outcome(self) -> None:
+        """Refresh discovery off the GUI thread after cancel or failure."""
+
+        if self.controller.state.session_root is None:
+            return
+        try:
+            identity = self.controller.begin_discovery()
+        except PoseFinalizationUiError as exc:
+            self.status_message.emit(str(exc))
+            return
+        self._start_discovery_task(identity)
 
     def _refresh_discovery(self) -> None:
         if self.has_running_task:
@@ -721,8 +732,7 @@ class PoseFinalizationPage(QWidget):
             self.stage_label.setText("Canceled")
         else:
             self.stage_label.setText(f"Failed: {message}")
-        with contextlib.suppress(PoseFinalizationUiError):
-            self.controller.refresh_discovery()
+        self._rediscover_after_task_outcome()
         self.refresh_from_state()
 
         if canceled:

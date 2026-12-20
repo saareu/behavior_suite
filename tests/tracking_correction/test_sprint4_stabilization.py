@@ -178,6 +178,7 @@ def test_first_discovered_s3_run_is_loaded(tmp_path: Path) -> None:
     page = TrackingReviewPage()
     try:
         page.open_project(s1["session_root"])
+        wait_until(lambda: page.controller.session is not None and not page.has_running_task)
         assert page.controller.session is not None
         assert page.run_combo.count() == 2
         # Discovery sorts newest first; the visually selected item must match the loaded run.
@@ -205,6 +206,7 @@ def test_episode_list_selection_navigates(tmp_path: Path) -> None:
     page = TrackingReviewPage()
     try:
         page.open_run(s3_dir)
+        wait_until(lambda: page.controller.session is not None and not page.open_runner.is_running)
         # Visible list is manual edits only; machine records stay on Auto ◀/▶.
         assert page.episode_list.count() == 0
         assert page.controller.session is not None
