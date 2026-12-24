@@ -16,6 +16,10 @@ from overlay.contracts import (
     REVIEWED_MEDIA_EXPORT_OVERLAY_JOB_KIND,
     REVIEWED_MEDIA_EXPORT_OVERLAY_JOB_PREFIX,
 )
+from project.operation_validation import (
+    operation_cached_json_mapping,
+    operation_validation_scope,
+)
 from results_packaging.contracts import (
     QC_FILENAME,
     RUN_META_FILENAME,
@@ -108,6 +112,11 @@ class ExportProjectSummary:
 
 
 def summarize_export_project(session_root: Path | str) -> ExportProjectSummary:
+    with operation_validation_scope():
+        return _summarize_export_project(session_root)
+
+
+def _summarize_export_project(session_root: Path | str) -> ExportProjectSummary:
     root = Path(session_root).expanduser().resolve()
     exports_root = root / RESULTS_EXPORTS_DIRNAME
     jobs = tuple(
@@ -242,9 +251,9 @@ def _summarize_job(job_dir: Path) -> ExportJobSummary:
             n_rows=None,
             error_message="missing run_meta.json",
         )
-    try:
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    meta = operation_cached_json_mapping(meta_path)
+    if meta is None:
+        exc_message = "unreadable run_meta.json"
         return ExportJobSummary(
             job_dir=job_dir,
             export_job_id=job_dir.name,
@@ -259,7 +268,7 @@ def _summarize_job(job_dir: Path) -> ExportJobSummary:
             n_succeeded=None,
             n_failed=None,
             n_rows=None,
-            error_message=str(exc),
+            error_message=exc_message,
         )
 
     status = meta.get("status") if isinstance(meta, dict) else None

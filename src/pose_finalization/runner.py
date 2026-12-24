@@ -426,7 +426,19 @@ def is_s4_run_eligible_for_downstream(s4_run_dir: Path | str) -> bool:
 def validate_s4_run_for_downstream(s4_run_dir: Path | str) -> dict[str, Any]:
     """Validate a completed S4 run for downstream use (staleness-aware)."""
 
+    from project.operation_validation import scoped_validation
+    from project.validation_memo import run_dir_fingerprint
+
     run_dir = Path(s4_run_dir).expanduser().resolve()
+    fingerprint = run_dir_fingerprint(run_dir, (FINAL_POSE_FILENAME, RUN_META_FILENAME))
+    return scoped_validation(
+        kind="validate_s4_run_for_downstream",
+        key=fingerprint,
+        compute=lambda: _validate_s4_run_for_downstream_uncached(run_dir),
+    )
+
+
+def _validate_s4_run_for_downstream_uncached(run_dir: Path) -> dict[str, Any]:
     if not run_dir.is_dir():
         raise PoseFinalizationError(f"S4 run directory does not exist: {run_dir}")
 
@@ -871,15 +883,13 @@ def _write_yaml(path: Path, payload: Mapping[str, Any]) -> None:
 
 
 def _load_json_object(path: Path) -> dict[str, Any]:
-    try:
-        with path.open("r", encoding="utf-8") as stream:
-            payload = json.load(stream)
-    except (OSError, json.JSONDecodeError) as exc:
+    from project.operation_validation import load_json_object_cached
+
+    payload = load_json_object_cached(path)
+    if payload is None:
         raise PoseFinalizationError(
-            f"S4 run_meta.json is missing or malformed: {path}: {exc}"
-        ) from exc
-    if not isinstance(payload, dict):
-        raise PoseFinalizationError(f"S4 run_meta.json must be a JSON object: {path}")
+            f"S4 run_meta.json is missing or malformed: {path}"
+        )
     return payload
 
 

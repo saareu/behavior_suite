@@ -1,18 +1,20 @@
 # Active Development Priority
 
-**Date:** 2026-12-20  
-**Roadmap baseline:** `d087f1c150cc9d3245820d8003ba24d49e2e961a`  
+**Date:** 2026-12-24  
+**Roadmap baseline:** `e1c79554fa696124e17f51099b6913b6c8553a0b`  
 **Integration note:** S10 four-workspace layout + Detailed Timeline UX remain
 accepted and integrated from baseline
 `36e7397756d3fbb4e47a76df83b193c3dc445b0e` (on top of prior Sprint 5D.1 + 5B
 integration). Product Quality Sprint 4 Increments A–C and the presentation-only
 S10 workspace geometry correction are accepted and integrated on this track.
 Product Quality Sprint 5 Increment A is accepted and integrated from baseline
-`d087f1c150cc9d3245820d8003ba24d49e2e961a`.  
-**Active product-quality track:** Product Quality Sprint 5 Increment A
-(GUI-thread isolation) is **accepted and integrated**. Increments B–F are
-**not started**. Product Quality Sprint 4 is **complete and accepted**.
-Product Quality Sprint 5 is **not complete**.
+`d087f1c150cc9d3245820d8003ba24d49e2e961a`. Product Quality Sprint 5 Increment B,
+including B.1–B.4, is accepted and integrated from baseline
+`e1c79554fa696124e17f51099b6913b6c8553a0b`.  
+**Active product-quality track:** Product Quality Sprint 5 Increment B
+(S9 discovery and authoritative source-consistent packaging) is **accepted and
+integrated**. Increments C–F are **not started**. Product Quality Sprint 4 is
+**complete and accepted**. Product Quality Sprint 5 is **not complete**.
 
 ---
 
@@ -24,7 +26,7 @@ Product Quality Sprint 5 is **not complete**.
 | Product Quality Sprint 2 | Complete |
 | Product Quality Sprint 3 | Complete and accepted |
 | Product Quality Sprint 4 | **Complete and accepted** — Increments A–C integrated; S10 geometry correction accepted as presentation-only |
-| Product Quality Sprint 5 | **Authorized**; Phase 0 accepted; Increment A **accepted and integrated**; Increments B–F not started; sprint **not complete** |
+| Product Quality Sprint 5 | **Authorized**; Phase 0 accepted; Increments A and B **accepted and integrated**; Increments C–F not started; sprint **not complete** |
 | S10 Bulk Review development detour | Integrated |
 | S10 posture | Field validation and maintenance |
 | S10 remaining functional human acceptance | **Open** |
@@ -76,19 +78,29 @@ accepted**:
 
 **Product Quality Sprint 5** (Discovery cost & UI consistency) is authorized.
 Phase 0 is accepted. Architectural decisions are locked. **Increment A
-(GUI-thread isolation) is accepted and integrated.** Increments B–F are not
-started. Do **not** begin Increments B–F from this note. Do **not** mark
-Sprint 5 complete:
+(GUI-thread isolation) is accepted and integrated.** **Increment B, including
+B.1–B.4, is accepted and integrated.** Increments C–F are not started. Do
+**not** begin Increments C–F from this note. Do **not** mark Sprint 5 complete:
 
 - [`product_quality_sprint_5_discovery_and_ui_consistency.md`](product_quality_sprint_5_discovery_and_ui_consistency.md)
+- [`product_quality_sprint_5_increment_b_architecture.md`](product_quality_sprint_5_increment_b_architecture.md)
 - Session E Increment A measurement: S2 `set_session` returns in ~3 ms; S2
   handoff validation now runs off the GUI thread (~1.2 s scientific duration,
   33 event-loop ticks).
+- Session E Increment B.4 measurement: authority confirmation 3.568 s;
+  packaging 16.055 s; consumed snapshots 37,956,474 bytes in memory;
+  temporary snapshot storage 0 on Session E.
+- Same-session historical artifacts without recorded `session_root` remain
+  usable. Intact foreign S8 lineage with omitted `session_root` fails closed
+  on prepared-source path containment. Rewriting foreign prepared-source paths
+  onto the packaging session remains a documented compatibility limitation.
 - S10 Refresh draft/WriterLock semantics remain outstanding and were not
-  modified in Increment A.
+  modified in Increment A or Increment B.
+- Inline discovery-error consistency remains Increment C.
 - Known Qt native aborts remain unresolved disclosed debt (including the
   aborted `test_open_in_editor_and_conflict_navigate_to_timeline` run —
-  not classified as passed).
+  not classified as passed). Increment B GUI assertion runs that later abort
+  with `0xC0000409` are likewise not classified as passed.
 
 S10 Bulk Review architecture and acceptance records remain authoritative for
 that track:
@@ -144,7 +156,8 @@ Preserve these open obligations; this priority update does not close them:
 | Atomic replace on Windows/NAS | Demonstrated intermittent I/O flake; not proven scientific corruption |
 | WriterLock multi-host | Accepted single-writer limitation; multi-host redesign deferred |
 | Historical timestamp compatibility | Narrow S9 discovery-sort workaround accepted; not PQ5 scaling |
-| E-session performance | Increment A GUI isolation measured on Session E; remaining Sprint 5 GUI-consistency work unverified |
+| E-session performance | Increment A GUI isolation and Increment B S9 authority/snapshot packaging measured on Session E; remaining Sprint 5 GUI-consistency work unverified |
+| Missing recorded `session_root` | Same-session legacy artifacts remain compatible; intact foreign prepared sources fail closed; rewritten foreign prepared-source paths remain a documented compatibility limitation |
 | S10 Refresh draft / WriterLock | Decision 10 remains binding; Increment A did not change Refresh so that it closes a draft or releases WriterLock; issue outstanding |
 
 Do **not** fold these items into a new Product Quality Sprint unless a
@@ -155,7 +168,7 @@ separate authorization says otherwise.
 ## Explicit non-goals of this checkpoint
 
 - Do not claim remaining Sprint 5C functional human GUI workflow tests passed.
-- Do not begin Product Quality Sprint 5 Increments B–F from this note.
+- Do not begin Product Quality Sprint 5 Increments C–F from this note.
 - Do not create a release tag from this note.
 - Do not mark the entire Bulk Review MVP or S10 complete from layout acceptance,
   Sprint 5B laboratory API acceptance, Sprint 4 Continuity closure, or the S10
@@ -168,4 +181,4 @@ separate authorization says otherwise.
 - Do not classify Qt native-abort test runs as passed.
 - Do not treat the S10 Bulk minimum-height constraint as closed.
 - Do not treat the outstanding S10 Refresh draft/WriterLock issue as closed.
-- Do not mark Product Quality Sprint 5 complete after Increment A integration.
+- Do not mark Product Quality Sprint 5 complete after Increment B integration.

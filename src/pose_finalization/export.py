@@ -136,15 +136,21 @@ def write_final_pose_parquet(
 def load_final_pose_table(path: Path | str) -> pd.DataFrame:
     """Load a previously written final_pose.parquet (read-only helper)."""
 
+    from project.operation_validation import scoped_read_parquet
+
     file_path = Path(path).expanduser().resolve()
     if not file_path.is_file():
         raise PoseFinalizationError(f"final_pose.parquet is missing: {file_path}")
-    try:
-        frame = pd.read_parquet(file_path)
-    except Exception as exc:  # noqa: BLE001 — surface as S4 error
-        raise PoseFinalizationError(
-            f"Could not read final_pose.parquet: {file_path}: {exc}"
-        ) from exc
+
+    def _read() -> pd.DataFrame:
+        try:
+            return pd.read_parquet(file_path)
+        except Exception as exc:  # noqa: BLE001 — surface as S4 error
+            raise PoseFinalizationError(
+                f"Could not read final_pose.parquet: {file_path}: {exc}"
+            ) from exc
+
+    frame = scoped_read_parquet(file_path, _read)
     missing = [name for name in FINAL_POSE_COLUMNS if name not in frame.columns]
     if missing:
         raise PoseFinalizationError(

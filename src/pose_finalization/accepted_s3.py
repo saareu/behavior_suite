@@ -8,8 +8,6 @@ matching recorded SHA256 from the S3 acceptance metadata block.
 
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -55,7 +53,21 @@ def validate_accepted_s3_run(s3_run_dir: Path | str) -> AcceptedS3Run:
     Read-only with respect to S1/S2/S3 artifacts.
     """
 
+    from project.operation_validation import scoped_validation
+    from project.validation_memo import run_dir_fingerprint
+
     run_dir = Path(s3_run_dir).expanduser().resolve()
+    fingerprint = run_dir_fingerprint(
+        run_dir, (FINAL_TRACKED_POSE_FILENAME, RUN_META_FILENAME)
+    )
+    return scoped_validation(
+        kind="validate_accepted_s3_run",
+        key=fingerprint,
+        compute=lambda: _validate_accepted_s3_run_uncached(run_dir),
+    )
+
+
+def _validate_accepted_s3_run_uncached(run_dir: Path) -> AcceptedS3Run:
     if not run_dir.is_dir():
         raise PoseFinalizationError(f"S3 run directory does not exist: {run_dir}")
 
@@ -230,26 +242,20 @@ def _resolve_prepared_sync(
 
 
 def _load_json_object(path: Path) -> dict[str, Any]:
-    try:
-        with path.open("r", encoding="utf-8") as stream:
-            payload = json.load(stream)
-    except (OSError, json.JSONDecodeError) as exc:
+    from project.operation_validation import load_json_object_cached
+
+    payload = load_json_object_cached(path)
+    if payload is None:
         raise PoseFinalizationError(
-            f"S3 run_meta.json is missing or malformed: {path}: {exc}"
-        ) from exc
-    if not isinstance(payload, dict):
-        raise PoseFinalizationError(
-            f"S3 run_meta.json must be a JSON object: {path}"
+            f"S3 run_meta.json is missing or malformed: {path}"
         )
     return payload
 
 
 def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    from project.file_digest import sha256_file
+
+    return sha256_file(path)
 
 
 def _optional_text(value: object) -> str | None:

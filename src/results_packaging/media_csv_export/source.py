@@ -10,6 +10,7 @@ from typing import Any
 import pandas as pd  # type: ignore[import-untyped]
 
 from project.file_digest import sha256_file
+from project.operation_validation import operation_reuse
 from project.validation_memo import artifact_fingerprint
 from results_packaging.contracts import (
     BEHAVIOR_BOUTS_FILENAME,
@@ -80,6 +81,43 @@ def validate_package_for_export(
     if not run_dir.is_dir():
         raise ExportSourceError(f"S9 package directory does not exist: {run_dir}")
 
+    meta_preview = load_json_object(run_dir / RUN_META_FILENAME) if (
+        run_dir / RUN_META_FILENAME
+    ).is_file() else {}
+    source_video = (
+        meta_preview.get("source_video")
+        if isinstance(meta_preview.get("source_video"), Mapping)
+        else {}
+    )
+    video_path = source_video.get("path") if isinstance(source_video, Mapping) else None
+    reuse_key = (
+        str(run_dir),
+        bool(require_video),
+        bool(allow_stale_source),
+        artifact_fingerprint(run_dir / RUN_META_FILENAME),
+        artifact_fingerprint(run_dir / BEHAVIOR_BOUTS_FILENAME),
+        artifact_fingerprint(run_dir / SYNC_INDEX_FILENAME),
+        artifact_fingerprint(run_dir / PACKAGE_MANIFEST_FILENAME),
+        artifact_fingerprint(run_dir / QC_FILENAME),
+        artifact_fingerprint(video_path),
+    )
+    return operation_reuse(
+        kind="validate_package_for_export",
+        key=reuse_key,
+        compute=lambda: _validate_package_for_export_uncached(
+            run_dir,
+            require_video=require_video,
+            allow_stale_source=allow_stale_source,
+        ),
+    )
+
+
+def _validate_package_for_export_uncached(
+    run_dir: Path,
+    *,
+    require_video: bool,
+    allow_stale_source: bool,
+) -> ExportSourcePackage:
     meta_path = run_dir / RUN_META_FILENAME
     if not meta_path.is_file():
         raise ExportSourceError(f"Missing run_meta.json: {meta_path}")

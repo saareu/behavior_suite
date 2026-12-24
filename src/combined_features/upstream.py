@@ -6,7 +6,6 @@ Feature calculation, blob merge, and S6 run export are later sprints.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -173,9 +172,37 @@ def validate_joint_s4_s5_pair(
 ) -> JointEligiblePair:
     """Revalidate upstream eligibility and enforce shared S1 lineage + timeline."""
 
+    from project.operation_validation import scoped_validation
+    from project.validation_memo import run_dir_fingerprint
+
     root = Path(session_root).expanduser().resolve()
     s4_dir = Path(s4_run_dir).expanduser().resolve()
     s5_dir = Path(s5_run_dir).expanduser().resolve()
+    fingerprint = (
+        str(root),
+        run_dir_fingerprint(s4_dir, (FINAL_POSE_FILENAME, S4_RUN_META_FILENAME)),
+        run_dir_fingerprint(s5_dir, (BLOB_FEATURES_FILENAME, S5_RUN_META_FILENAME)),
+    )
+    return scoped_validation(
+        kind="validate_joint_s4_s5_pair",
+        key=fingerprint,
+        compute=lambda: _validate_joint_s4_s5_pair_uncached(
+            session_root=root,
+            s4_run_dir=s4_dir,
+            s5_run_dir=s5_dir,
+        ),
+    )
+
+
+def _validate_joint_s4_s5_pair_uncached(
+    *,
+    session_root: Path,
+    s4_run_dir: Path,
+    s5_run_dir: Path,
+) -> JointEligiblePair:
+    root = session_root
+    s4_dir = s4_run_dir
+    s5_dir = s5_run_dir
 
     try:
         validate_s4_run_for_downstream(s4_dir)
@@ -208,7 +235,13 @@ def validate_joint_s4_s5_pair(
             reason_code=REASON_S5_INELIGIBLE,
         )
 
-    final_pose = load_final_pose_table(final_pose_path)
+    try:
+        final_pose = load_final_pose_table(final_pose_path)
+    except PoseFinalizationError as exc:
+        raise CombinedFeaturesError(
+            f"S4 final_pose.parquet is unreadable or invalid: {exc}",
+            reason_code=REASON_S4_INELIGIBLE,
+        ) from exc
     blob_features = load_blob_features_table(blob_path)
 
     alignment = evaluate_joint_alignment(
@@ -663,22 +696,17 @@ def _expected_target_sample_count(prepared_sync: Path) -> int | None:
 
 
 def _load_json_object(path: Path) -> dict[str, Any]:
+    from project.operation_validation import load_json_object_cached
+
     if not path.is_file():
         raise CombinedFeaturesError(
             f"Required metadata file is missing: {path}",
             reason_code=REASON_MISSING_UPSTREAM,
         )
-    try:
-        with path.open("r", encoding="utf-8") as stream:
-            payload = json.load(stream)
-    except (OSError, json.JSONDecodeError) as exc:
+    payload = load_json_object_cached(path)
+    if payload is None:
         raise CombinedFeaturesError(
-            f"Could not load JSON metadata: {path}: {exc}",
-            reason_code=REASON_MISSING_UPSTREAM,
-        ) from exc
-    if not isinstance(payload, dict):
-        raise CombinedFeaturesError(
-            f"JSON root must be an object: {path}",
+            f"Could not load JSON metadata: {path}",
             reason_code=REASON_MISSING_UPSTREAM,
         )
     return payload

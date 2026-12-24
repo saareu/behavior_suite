@@ -103,6 +103,7 @@ from behavioral_inference.runner import (
 from combined_features.contracts import (
     COMBINED_FEATURES_DIRNAME,
     DYADIC_FEATURES_FILENAME,
+    CombinedFeaturesError,
 )
 from combined_features.runner import (
     is_s6_run_eligible_for_downstream,
@@ -886,21 +887,23 @@ def _validate_s8_run_for_downstream_uncached(run_dir: Path) -> dict[str, Any]:
     if s7_run_dir_text is None:
         raise PublicationError("S8 run_meta.json source_s7.run_dir is missing.")
     s7_run_dir = Path(s7_run_dir_text)
-    if not is_s7_run_eligible_for_downstream(s7_run_dir):
+    try:
+        validate_s7_run_for_downstream(s7_run_dir)
+    except (PublicationError, ProvenanceError) as exc:
         raise ProvenanceError(
             "S8 source S7 run is no longer eligible for downstream use."
-        )
-    validate_s7_run_for_downstream(s7_run_dir)
+        ) from exc
 
     s6_run_dir_text = _optional_text(source_s6.get("run_dir"))
     if s6_run_dir_text is None:
         raise PublicationError("S8 run_meta.json source_s6.run_dir is missing.")
     s6_run_dir = Path(s6_run_dir_text)
-    if not is_s6_run_eligible_for_downstream(s6_run_dir):
+    try:
+        validate_s6_run_for_downstream(s6_run_dir)
+    except CombinedFeaturesError as exc:
         raise ProvenanceError(
             "S8 source S6 run is no longer eligible for downstream use."
-        )
-    validate_s6_run_for_downstream(s6_run_dir)
+        ) from exc
 
     _assert_recorded_digest(
         label="S7 predictions",
@@ -1381,9 +1384,10 @@ def _write_yaml(path: Path, payload: Mapping[str, Any]) -> None:
 
 
 def _load_json_object(path: Path) -> dict[str, Any]:
-    with path.open("r", encoding="utf-8") as stream:
-        payload = json.load(stream)
-    if not isinstance(payload, dict):
+    from project.operation_validation import load_json_object_cached
+
+    payload = load_json_object_cached(path)
+    if payload is None:
         raise PublicationError(f"JSON root must be an object: {path}")
     return payload
 

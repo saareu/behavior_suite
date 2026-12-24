@@ -22,6 +22,11 @@ from overlay.export_s9_media import (
     run_overlay_media_export,
 )
 from preprocess.models import OperationProgress
+from project.operation_validation import (
+    SourceConsistencyError,
+    operation_validation_scope,
+)
+from project.validation_policy import authoritative_validation_scope
 from results_packaging import (
     ELIGIBLE_DOWNSTREAM,
     REVIEW_EMIT_PROFILE_ID,
@@ -91,8 +96,13 @@ READINESS_NO_SESSION = "no_session"
 READINESS_DISCOVERING = "discovering"
 READINESS_NO_S8 = "no_s8"
 READINESS_S8_NOT_S9_READY = "s8_not_s9_ready"
+READINESS_PACKAGING_PENDING = "s8_packaging_pending"
 READINESS_READY = "ready"
 READINESS_OTHER = "other"
+
+PACKAGING_PENDING = "pending"
+PACKAGING_VALIDATED = "validated"
+PACKAGING_INELIGIBLE = "ineligible"
 
 _ELIGIBLE_S8 = frozenset({ELIGIBLE_DOWNSTREAM, COMPLETED_WITH_WARNINGS})
 
@@ -164,6 +174,27 @@ class DiscoveryRequestIdentity:
 
 
 @dataclass(frozen=True, slots=True)
+class PackagingSourceValidationIdentity:
+    """Identity used to reject stale selected-source packaging validation."""
+
+    request_id: str
+    generation: int
+    session_root: Path
+    s8_run_id: str
+    s8_run_dir: Path
+    require_prepared_video: bool
+    authoritative: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class PackagingSourceValidationSnapshot:
+    """Selected-source packaging validation collected off the GUI thread."""
+
+    identity: PackagingSourceValidationIdentity
+    option: S8SourceOption
+
+
+@dataclass(frozen=True, slots=True)
 class S8SourceOption:
     """One assessed S8 run offered as an S9 packaging input candidate."""
 
@@ -173,6 +204,7 @@ class S8SourceOption:
     s8_classification: str
     s9_ready: bool
     label: str
+    packaging_validation: str = PACKAGING_INELIGIBLE
     linked_s7_run_id: str | None = None
     linked_s7_run_dir: Path | None = None
     linked_s6_run_id: str | None = None
@@ -219,6 +251,10 @@ class ResultsPackagingUiState:
     discovery_running: bool = False
     discovery_generation: int = 0
     active_discovery_identity: DiscoveryRequestIdentity | None = None
+    packaging_validation_running: bool = False
+    packaging_validation_generation: int = 0
+    active_packaging_validation_identity: PackagingSourceValidationIdentity | None = None
+    selected_validation_authoritative: bool = False
     active_packaging_identity: PackagingRequestIdentity | None = None
     active_export_identity: ExportRequestIdentity | None = None
     run_stage: str = "Not started"
@@ -301,13 +337,19 @@ class ResultsPackagingController:
             self.state.s8_options = ()
             self.state.summary = None
             self.state.export_summary = None
+            self.state.packaging_validation_running = False
+            self.state.active_packaging_validation_identity = None
             self.state.active_export_identity = None
             self.state.export_preview_count = None
             self.state.export_preview_text = ""
         return self.begin_discovery()
 
     def clear_session(self) -> None:
-        if self.state.task_running or self.state.discovery_running:
+        if (
+            self.state.task_running
+            or self.state.discovery_running
+            or self.state.packaging_validation_running
+        ):
             raise ResultsPackagingUiError(
                 "Cannot clear the S9 session while a task is active."
             )
@@ -327,9 +369,11 @@ class ResultsPackagingController:
         )
         self.state.active_discovery_identity = identity
         self.state.discovery_running = True
+        self.state.packaging_validation_running = False
+        self.state.active_packaging_validation_identity = None
         self.state.readiness_kind = READINESS_DISCOVERING
         self.state.readiness_error = (
-            "Discovering S9-ready S8 runs and completed S9 packages…"
+            "Discovering S8 candidates and completed S9 packages…"
         )
         return identity
 
@@ -337,22 +381,25 @@ class ResultsPackagingController:
         self, identity: DiscoveryRequestIdentity
     ) -> DiscoverySnapshot:
         root = identity.session_root
-        require_video = self.state.working_settings.require_prepared_video
         try:
-            s8_project = summarize_behavioral_arbitration_project(root)
-            options = tuple(
-                _assess_s8_option(root, run, require_prepared_video=require_video)
-                for run in s8_project.runs
-            )
-            eligible_s8 = any(opt.s9_ready for opt in options)
-            s9_summary = summarize_results_package_project(
-                root,
-                eligible_s8_available=eligible_s8,
-                no_s8_reason=None if eligible_s8 else "no S9-ready S8 run",
-            )
-            export_summary = summarize_export_project(root)
+            with operation_validation_scope():
+                s8_project = summarize_behavioral_arbitration_project(root)
+                options = tuple(_list_s8_option(run) for run in s8_project.runs)
+                eligible_s8 = any(
+                    opt.s8_classification in _ELIGIBLE_S8 for opt in options
+                )
+                s9_summary = summarize_results_package_project(
+                    root,
+                    eligible_s8_available=eligible_s8,
+                    no_s8_reason=None if eligible_s8 else "no eligible S8 run",
+                )
+                export_summary = summarize_export_project(root)
         except (ResultsPackagingError, PublicationError, OSError) as exc:
             raise ResultsPackagingUiError(str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001 — discovery must fail closed
+            raise ResultsPackagingUiError(
+                f"S9 discovery failed while validating upstream artifacts: {exc}"
+            ) from exc
         return DiscoverySnapshot(
             identity=identity,
             s8_options=options,
@@ -373,7 +420,132 @@ class ResultsPackagingController:
         self._reconcile_export_selection()
         self._recompute_readiness()
         self.refresh_export_preview()
+        # Listing may reuse discovery caches. The following selected-source
+        # confirmation after Refresh must re-establish current eligibility.
+        self.state.selected_validation_authoritative = True
         return True
+
+    def begin_selected_packaging_validation(
+        self,
+    ) -> PackagingSourceValidationIdentity | None:
+        """Start selected-source packaging validation after candidate listing."""
+
+        source = self.selected_s8_source()
+        root = self.state.session_root
+        if source is None or root is None:
+            self.state.packaging_validation_running = False
+            self.state.active_packaging_validation_identity = None
+            return None
+        if source.s8_classification not in _ELIGIBLE_S8:
+            self.state.packaging_validation_running = False
+            self.state.active_packaging_validation_identity = None
+            self._recompute_readiness()
+            return None
+        self.state.packaging_validation_generation += 1
+        identity = PackagingSourceValidationIdentity(
+            request_id=str(uuid4()),
+            generation=self.state.packaging_validation_generation,
+            session_root=root.resolve(strict=False),
+            s8_run_id=source.run_id,
+            s8_run_dir=source.run_dir.resolve(strict=False),
+            require_prepared_video=bool(
+                self.state.working_settings.require_prepared_video
+            ),
+        )
+        identity = replace(identity, authoritative=True)
+        self.state.selected_validation_authoritative = False
+        self.state.active_packaging_validation_identity = identity
+        self.state.packaging_validation_running = True
+        self._mark_option_pending(source.run_id)
+        self._recompute_readiness()
+        return identity
+
+    def collect_selected_packaging_validation(
+        self, identity: PackagingSourceValidationIdentity
+    ) -> PackagingSourceValidationSnapshot:
+        with authoritative_validation_scope():
+            option = _validate_selected_s8_option(
+                identity.session_root,
+                identity.s8_run_dir,
+                require_prepared_video=identity.require_prepared_video,
+                fallback_run_id=identity.s8_run_id,
+            )
+        return PackagingSourceValidationSnapshot(identity=identity, option=option)
+
+    def apply_selected_packaging_validation(
+        self, snapshot: PackagingSourceValidationSnapshot
+    ) -> bool:
+        if not self._is_current_packaging_validation_result(snapshot.identity):
+            return False
+        self.state.packaging_validation_running = False
+        self.state.active_packaging_validation_identity = None
+        current = next(
+            (
+                opt
+                for opt in self.state.s8_options
+                if opt.run_id == snapshot.identity.s8_run_id
+            ),
+            None,
+        )
+        option = snapshot.option
+        if current is not None:
+            option = replace(
+                option,
+                historical_status=option.historical_status or current.historical_status,
+                s8_classification=current.s8_classification,
+                linked_s7_run_id=option.linked_s7_run_id or current.linked_s7_run_id,
+                linked_s7_run_dir=option.linked_s7_run_dir or current.linked_s7_run_dir,
+                linked_s6_run_id=option.linked_s6_run_id or current.linked_s6_run_id,
+                linked_s6_run_dir=option.linked_s6_run_dir or current.linked_s6_run_dir,
+            )
+        self._replace_s8_option(option)
+        self._recompute_readiness()
+        return True
+
+    def record_selected_packaging_validation_failure(
+        self,
+        message: str,
+        *,
+        expected_identity: PackagingSourceValidationIdentity | None,
+    ) -> bool:
+        if not self._is_current_packaging_validation_result(expected_identity):
+            return False
+        self.state.packaging_validation_running = False
+        self.state.active_packaging_validation_identity = None
+        source = self.selected_s8_source()
+        if source is not None:
+            self._replace_s8_option(
+                replace(
+                    source,
+                    s9_ready=False,
+                    packaging_validation=PACKAGING_INELIGIBLE,
+                    reasons=(message,),
+                    label=f"{source.run_id} [not S9-ready]",
+                )
+            )
+        self.state.readiness_kind = READINESS_S8_NOT_S9_READY
+        self.state.readiness_error = message
+        return True
+
+    def complete_selected_packaging_validation(self) -> None:
+        """Headless/synchronous selected-source packaging validation."""
+
+        identity = self.begin_selected_packaging_validation()
+        if identity is None:
+            return
+        try:
+            snapshot = self.collect_selected_packaging_validation(identity)
+        except (ResultsPackagingUiError, IntakeError, ProvenanceError, OSError) as exc:
+            self.record_selected_packaging_validation_failure(
+                str(exc), expected_identity=identity
+            )
+            return
+        except Exception as exc:  # noqa: BLE001 — selected validation must fail closed
+            self.record_selected_packaging_validation_failure(
+                str(exc), expected_identity=identity
+            )
+            return
+        self.apply_selected_packaging_validation(snapshot)
 
     def record_discovery_failure(
         self, message: str, *, expected_identity: DiscoveryRequestIdentity | None
@@ -394,6 +566,7 @@ class ResultsPackagingController:
             raise ResultsPackagingUiError(
                 "Discovery result was superseded by a newer session selection."
             )
+        self.complete_selected_packaging_validation()
         return self.state.summary
 
     def _is_current_discovery_result(
@@ -417,7 +590,11 @@ class ResultsPackagingController:
         )
 
     def select_s8_source(
-        self, run_id: str | None, *, manual: bool = True
+        self,
+        run_id: str | None,
+        *,
+        manual: bool = True,
+        validate: bool = True,
     ) -> S8SourceOption | None:
         if self.state.task_running or self.state.discovery_running:
             raise ResultsPackagingUiError(
@@ -427,6 +604,7 @@ class ResultsPackagingController:
             self.state.selected_s8_run_id = None
             if manual:
                 self.state.s8_selection_manual = True
+            self._invalidate_selected_packaging_validation()
             self._recompute_readiness()
             return None
         match = next((opt for opt in self.state.s8_options if opt.run_id == run_id), None)
@@ -437,8 +615,15 @@ class ResultsPackagingController:
         self.state.selected_s8_run_id = match.run_id
         if manual:
             self.state.s8_selection_manual = True
+        self._invalidate_selected_packaging_validation()
+        if match.s8_classification in _ELIGIBLE_S8:
+            self._mark_option_pending(match.run_id)
         self._recompute_readiness()
-        return match
+        if validate:
+            self.complete_selected_packaging_validation()
+        else:
+            self.begin_selected_packaging_validation()
+        return self.selected_s8_source()
 
     def select_s9_run(
         self, run_id: str | None
@@ -477,15 +662,32 @@ class ResultsPackagingController:
         return next((run for run in summary.runs if run.run_id == selected), None)
 
     def update_settings(
-        self, settings: ResultsPackagingUiSettings
+        self,
+        settings: ResultsPackagingUiSettings,
+        *,
+        validate: bool = True,
     ) -> ResultsPackagingUiSettings:
         if self.state.task_running or self.state.discovery_running:
             raise ResultsPackagingUiError(
                 "Cannot change S9 settings while a Subsystem 9 task is active."
             )
         validated = self.validate_settings(settings)
+        previous_require_video = self.state.working_settings.require_prepared_video
         self.state.working_settings = validated
+        if previous_require_video != validated.require_prepared_video:
+            self._invalidate_selected_packaging_validation()
+            source = self.selected_s8_source()
+            if source is not None and source.s8_classification in _ELIGIBLE_S8:
+                self._mark_option_pending(source.run_id)
         self._recompute_readiness()
+        if (
+            previous_require_video != validated.require_prepared_video
+            and self.selected_s8_source() is not None
+        ):
+            if validate:
+                self.complete_selected_packaging_validation()
+            else:
+                self.begin_selected_packaging_validation()
         return validated
 
     def validate_settings(
@@ -505,6 +707,11 @@ class ResultsPackagingController:
             return "A Subsystem 9 packaging/export task is already running."
         if self.state.discovery_running:
             return "S9 discovery is still running; wait for readiness to finish."
+        if self.state.packaging_validation_running:
+            return (
+                "Selected S8 packaging validation is still running; "
+                "wait for the source to be validated."
+            )
         if self.state.session_root is None:
             return "Select a project/session first."
         if self.state.readiness_kind != READINESS_READY:
@@ -512,7 +719,7 @@ class ResultsPackagingController:
         source = self.selected_s8_source()
         if source is None:
             return "Select an S9-ready S8 run."
-        if not source.s9_ready:
+        if source.packaging_validation != PACKAGING_VALIDATED or not source.s9_ready:
             return "Selected S8 run is not S9-ready: " + (
                 "; ".join(source.reasons) if source.reasons else "see readiness panel"
             )
@@ -984,10 +1191,16 @@ class ResultsPackagingController:
         source = self.selected_s8_source()
         if source is None:
             return self.state.readiness_error or "Select an S8 run."
-        manual = " (manual)" if self.state.s8_selection_manual else " (default S9-ready)"
+        manual = (
+            " (manual)"
+            if self.state.s8_selection_manual
+            else " (default eligible S8 candidate)"
+        )
         ready = (
             "Ready for packaging."
-            if kind == READINESS_READY and source.s9_ready
+            if kind == READINESS_READY
+            and source.s9_ready
+            and source.packaging_validation == PACKAGING_VALIDATED
             else f"Blocked [{kind}]: {self.state.readiness_error}"
         )
         bouts = (
@@ -1003,7 +1216,8 @@ class ResultsPackagingController:
         return (
             f"S8={source.run_id}: historical={source.historical_status or '—'}, "
             f"S8 eligibility={source.s8_classification}, "
-            f"S9-ready={source.s9_ready}{manual}; linked S7={source.linked_s7_run_id or '—'}; "
+            f"S9-ready={source.s9_ready}; packaging={source.packaging_validation}{manual}; "
+            f"linked S7={source.linked_s7_run_id or '—'}; "
             f"linked S6={source.linked_s6_run_id or '—'}; {bouts}; {dense}. {ready}"
         )
 
@@ -1016,8 +1230,8 @@ class ResultsPackagingController:
         """Accept a run on the GUI thread without full S8 revalidation.
 
         Marks the task active immediately so duplicate clicks and source/settings
-        mutations are blocked. Heavy ``validate_s8_source_for_packaging`` runs
-        later in :meth:`execute_packaging_launch` on the worker thread.
+        mutations are blocked. Publication performs the independent fresh
+        authoritative preflight on the worker thread.
         """
 
         reason = self.cannot_run_reason()
@@ -1054,7 +1268,7 @@ class ResultsPackagingController:
         identity: PackagingRequestIdentity,
         progress_callback: ProgressCallback | None = None,
     ) -> ResultsPackageRunResult:
-        """Worker-thread entry: revalidate S8 source, then publish package."""
+        """Worker-thread entry: publish the package via the independent preflight."""
 
         if progress_callback is not None:
             progress_callback(
@@ -1070,7 +1284,19 @@ class ResultsPackagingController:
             )
         request = self._build_request_after_revalidate(identity)
         self.state.run_stage = "Running results packaging…"
-        return self._runner(request, progress_callback=progress_callback)
+        try:
+            return self._runner(request, progress_callback=progress_callback)
+        except ResultsPackagingUiError:
+            raise
+        except (
+            IntakeError,
+            ProvenanceError,
+            PublicationError,
+            SourceConsistencyError,
+            OSError,
+        ) as exc:
+            self._mark_selected_source_not_ready(str(exc))
+            raise ResultsPackagingUiError(str(exc)) from exc
 
     def _build_request_after_revalidate(
         self, identity: PackagingRequestIdentity
@@ -1079,33 +1305,14 @@ class ResultsPackagingController:
             raise ResultsPackagingUiError(
                 "Packaging launch was superseded by a newer session/source selection."
             )
-        root = identity.session_root
-        settings = identity.settings
-        try:
-            validation = validate_s8_source_for_packaging(
-                root,
-                s8_run_dir=identity.s8_run_dir,
-                require_prepared_video=settings.require_prepared_video,
-            )
-        except (IntakeError, ProvenanceError) as exc:
-            raise ResultsPackagingUiError(str(exc)) from exc
-        if not validation.s8_eligible:
-            detail = "; ".join(validation.warnings) or "S8 source is not currently eligible"
-            self.state.readiness_kind = READINESS_S8_NOT_S9_READY
-            self.state.readiness_error = detail
-            raise ResultsPackagingUiError(
-                f"Selected S8 run is no longer S9-ready: {detail}"
-            )
-        if validation.s8_run_id != identity.s8_run_id:
-            raise ResultsPackagingUiError(
-                "Selected S8 run identity changed during launch revalidation."
-            )
+        # Previous GUI confirmation never authorizes execution. The publication
+        # entry point performs the independent fresh authoritative preflight.
         timestamp = self._pending_launch_timestamp
         self._pending_launch_timestamp = None
         return ResultsPackagingRequest(
-            session_root=root,
+            session_root=identity.session_root,
             s8_run_dir=identity.s8_run_dir,
-            config=settings.to_config(),
+            config=identity.settings.to_config(),
             run_purpose="gui",
             timestamp=timestamp,
         )
@@ -1458,8 +1665,13 @@ class ResultsPackagingController:
                 return
             self.state.selected_s8_run_id = None
             return
-        ready = next((opt for opt in options if opt.s9_ready), None)
-        self.state.selected_s8_run_id = ready.run_id if ready is not None else None
+        candidate = next(
+            (opt for opt in options if opt.s8_classification in _ELIGIBLE_S8),
+            None,
+        )
+        self.state.selected_s8_run_id = (
+            candidate.run_id if candidate is not None else None
+        )
 
     def _reconcile_s9_selection(self) -> None:
         summary = self.state.summary
@@ -1485,6 +1697,12 @@ class ResultsPackagingController:
         if self.state.discovery_running:
             self.state.readiness_kind = READINESS_DISCOVERING
             return
+        if self.state.packaging_validation_running:
+            self.state.readiness_kind = READINESS_PACKAGING_PENDING
+            self.state.readiness_error = (
+                "Validating the selected S8 source for packaging…"
+            )
+            return
         if not self.state.s8_options:
             self.state.readiness_kind = READINESS_NO_S8
             self.state.readiness_error = (
@@ -1494,19 +1712,31 @@ class ResultsPackagingController:
             return
         source = self.selected_s8_source()
         if source is None:
-            ready_any = any(opt.s9_ready for opt in self.state.s8_options)
+            candidate_any = any(
+                opt.s8_classification in _ELIGIBLE_S8 for opt in self.state.s8_options
+            )
             self.state.readiness_kind = (
-                READINESS_S8_NOT_S9_READY if not ready_any else READINESS_OTHER
+                READINESS_S8_NOT_S9_READY if not candidate_any else READINESS_OTHER
             )
             self.state.readiness_error = (
-                "No S9-ready S8 run is available."
-                if not ready_any
-                else "Select an S8 run (manual selection cleared or not S9-ready)."
+                "No eligible S8 run is available."
+                if not candidate_any
+                else "Select an S8 run (manual selection cleared or not listed)."
             )
             self.state.readiness_warnings = ()
             return
         warnings = list(source.warnings)
-        if not source.s9_ready:
+        if source.packaging_validation == PACKAGING_PENDING:
+            self.state.readiness_kind = READINESS_PACKAGING_PENDING
+            self.state.readiness_error = (
+                "Selected S8 source is listed but packaging validation is pending."
+            )
+            self.state.readiness_warnings = tuple(warnings)
+            return
+        if (
+            source.packaging_validation != PACKAGING_VALIDATED
+            or not source.s9_ready
+        ):
             self.state.readiness_kind = READINESS_S8_NOT_S9_READY
             self.state.readiness_error = "; ".join(source.reasons) or (
                 "Selected S8 run fails S9 packaging readiness."
@@ -1535,60 +1765,160 @@ class ResultsPackagingController:
             == expected.session_root.resolve(strict=False)
         )
 
+    def _is_current_packaging_validation_result(
+        self, expected: PackagingSourceValidationIdentity | None
+    ) -> bool:
+        if expected is None:
+            return False
+        active = self.state.active_packaging_validation_identity
+        if active is None:
+            return False
+        if expected.request_id != active.request_id:
+            return False
+        if expected.generation != self.state.packaging_validation_generation:
+            return False
+        current_root = self.state.session_root
+        if current_root is None:
+            return False
+        if current_root.resolve(strict=False) != expected.session_root.resolve(
+            strict=False
+        ):
+            return False
+        if self.state.selected_s8_run_id != expected.s8_run_id:
+            return False
+        return bool(
+            self.state.working_settings.require_prepared_video
+            == expected.require_prepared_video
+        )
 
-def _assess_s8_option(
-    session_root: Path,
-    run: Any,
-    *,
-    require_prepared_video: bool,
-) -> S8SourceOption:
-    """Build one S8 source option; full validation for currently eligible runs."""
+    def _replace_s8_option(self, option: S8SourceOption) -> None:
+        updated = []
+        replaced = False
+        for current in self.state.s8_options:
+            if current.run_id == option.run_id:
+                updated.append(option)
+                replaced = True
+            else:
+                updated.append(current)
+        if not replaced:
+            updated.append(option)
+        self.state.s8_options = tuple(updated)
+
+    def _mark_selected_source_not_ready(self, message: str) -> None:
+        source = self.selected_s8_source()
+        if source is None:
+            self.state.readiness_kind = READINESS_S8_NOT_S9_READY
+            self.state.readiness_error = message
+            return
+        self._replace_s8_option(
+            replace(
+                source,
+                s9_ready=False,
+                packaging_validation=PACKAGING_INELIGIBLE,
+                reasons=(message,),
+                label=f"{source.run_id} [not S9-ready]",
+            )
+        )
+        self.state.readiness_kind = READINESS_S8_NOT_S9_READY
+        self.state.readiness_error = message
+
+    def _mark_option_pending(self, run_id: str) -> None:
+        source = next(
+            (opt for opt in self.state.s8_options if opt.run_id == run_id),
+            None,
+        )
+        if source is None:
+            return
+        self._replace_s8_option(
+            replace(
+                source,
+                s9_ready=False,
+                packaging_validation=PACKAGING_PENDING,
+                label=f"{source.run_id} [packaging pending]",
+            )
+        )
+
+    def _invalidate_selected_packaging_validation(self) -> None:
+        self.state.packaging_validation_generation += 1
+        self.state.packaging_validation_running = False
+        self.state.active_packaging_validation_identity = None
+
+
+def _list_s8_option(run: Any) -> S8SourceOption:
+    """List one S8 candidate without packaging-specific parquet validation."""
 
     prelim_ready = run.classification in _ELIGIBLE_S8
-    tag = "candidate" if prelim_ready else "not eligible"
-    base = S8SourceOption(
+    reasons = tuple(run.staleness_reasons) if run.staleness_reasons else ()
+    if not prelim_ready:
+        reasons = reasons or (f"S8 classification={run.classification}",)
+        return S8SourceOption(
+            run_id=run.run_id,
+            run_dir=run.run_dir,
+            historical_status=run.status,
+            s8_classification=run.classification,
+            s9_ready=False,
+            packaging_validation=PACKAGING_INELIGIBLE,
+            label=f"{run.run_id} [not S9-ready]",
+            linked_s7_run_id=run.source_s7_run_id,
+            linked_s7_run_dir=run.source_s7_run_dir,
+            linked_s6_run_id=run.source_s6_run_id,
+            linked_s6_run_dir=run.source_s6_run_dir,
+            reasons=reasons,
+        )
+    return S8SourceOption(
         run_id=run.run_id,
         run_dir=run.run_dir,
         historical_status=run.status,
         s8_classification=run.classification,
         s9_ready=False,
-        label=f"{run.run_id} [{tag}]",
+        packaging_validation=PACKAGING_PENDING,
+        label=f"{run.run_id} [packaging pending]",
         linked_s7_run_id=run.source_s7_run_id,
         linked_s7_run_dir=run.source_s7_run_dir,
         linked_s6_run_id=run.source_s6_run_id,
         linked_s6_run_dir=run.source_s6_run_dir,
-        reasons=tuple(run.staleness_reasons) if run.staleness_reasons else (),
+        reasons=(),
     )
-    if not prelim_ready:
-        reasons = list(base.reasons) or [f"S8 classification={run.classification}"]
-        return replace(
-            base,
-            reasons=tuple(reasons),
-            label=f"{run.run_id} [not S9-ready]",
-        )
+
+
+def _validate_selected_s8_option(
+    session_root: Path,
+    s8_run_dir: Path,
+    *,
+    require_prepared_video: bool,
+    fallback_run_id: str,
+) -> S8SourceOption:
+    """Fully validate one selected packaging source."""
+
     try:
         validation = validate_s8_source_for_packaging(
             session_root,
-            s8_run_dir=run.run_dir,
+            s8_run_dir=s8_run_dir,
             require_prepared_video=require_prepared_video,
         )
-    except (IntakeError, ProvenanceError, OSError) as exc:
-        return replace(
-            base,
+    except Exception as exc:  # noqa: BLE001 — malformed packaging sources stay ineligible
+        return S8SourceOption(
+            run_id=fallback_run_id,
+            run_dir=s8_run_dir,
+            historical_status=None,
+            s8_classification=PACKAGING_INELIGIBLE,
             s9_ready=False,
+            packaging_validation=PACKAGING_INELIGIBLE,
+            label=f"{fallback_run_id} [not S9-ready]",
             reasons=(str(exc),),
-            label=f"{run.run_id} [not S9-ready]",
         )
     sync = validation.sync_video
+    ready = bool(validation.s8_eligible)
     return S8SourceOption(
         run_id=validation.s8_run_id,
         run_dir=validation.s8_run_dir,
         historical_status=validation.s8_status,
         s8_classification=validation.s8_classification,
-        s9_ready=bool(validation.s8_eligible),
+        s9_ready=ready,
+        packaging_validation=PACKAGING_VALIDATED if ready else PACKAGING_INELIGIBLE,
         label=(
             f"{validation.s8_run_id} "
-            f"[{'S9-ready' if validation.s8_eligible else 'not S9-ready'}]"
+            f"[{'S9-ready' if ready else 'not S9-ready'}]"
         ),
         linked_s7_run_id=validation.source_s7_run_id,
         linked_s7_run_dir=validation.source_s7_run_dir,

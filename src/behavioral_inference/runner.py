@@ -73,7 +73,7 @@ from behavioral_inference.qc import (
 )
 from behavioral_inference.results import BehavioralInferenceResult
 from behavioral_inference.validate import annotate_score_origin, validate_canonical_predictions
-from combined_features.contracts import DYADIC_FEATURES_FILENAME
+from combined_features.contracts import DYADIC_FEATURES_FILENAME, CombinedFeaturesError
 from combined_features.export import load_dyadic_features_table
 from combined_features.runner import (
     is_s6_run_eligible_for_downstream,
@@ -646,10 +646,12 @@ def _validate_s7_run_for_downstream_uncached(run_dir: Path) -> dict[str, Any]:
     if s6_run_dir_text is None:
         raise ProvenanceError("S7 run_meta.json source_s6.run_dir is missing.")
     s6_run_dir = Path(s6_run_dir_text)
-    if not is_s6_run_eligible_for_downstream(s6_run_dir):
+    try:
+        validate_s6_run_for_downstream(s6_run_dir)
+    except CombinedFeaturesError as exc:
         raise ProvenanceError(
             "S7 source S6 run is no longer eligible for downstream use."
-        )
+        ) from exc
 
     recorded_feat_sha = _optional_text(source_s6.get("dyadic_features_sha256"))
     features_path = Path(
@@ -666,9 +668,6 @@ def _validate_s7_run_for_downstream_uncached(run_dir: Path) -> dict[str, Any]:
             raise ProvenanceError(
                 "S7 source S6 dyadic_features SHA256 no longer matches the recorded digest."
             )
-
-    # Also re-check S6 validate for nested S4/S5 lineage.
-    validate_s6_run_for_downstream(s6_run_dir)
 
     model_staleness = assess_model_source_staleness(run_dir)
     if model_staleness["stale"]:
@@ -1282,13 +1281,11 @@ def _report_progress(
 
 
 def _load_json_object(path: Path) -> dict[str, Any]:
-    try:
-        with path.open("r", encoding="utf-8") as stream:
-            payload = json.load(stream)
-    except (OSError, json.JSONDecodeError) as exc:
-        raise PublicationError(f"Could not load JSON: {path}: {exc}") from exc
-    if not isinstance(payload, dict):
-        raise PublicationError(f"JSON root must be an object: {path}")
+    from project.operation_validation import load_json_object_cached
+
+    payload = load_json_object_cached(path)
+    if payload is None:
+        raise PublicationError(f"Could not load JSON: {path}")
     return payload
 
 

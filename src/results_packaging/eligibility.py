@@ -8,7 +8,6 @@ scientific QC thresholds.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,12 +32,9 @@ from behavioral_arbitration.contracts import (
 from behavioral_arbitration.run_discovery import (
     BehavioralArbitrationRunSummary,
     find_latest_eligible_s8_run,
-    summarize_behavioral_arbitration_project,
+    summarize_behavioral_arbitration_run,
 )
-from behavioral_arbitration.runner import (
-    is_s8_run_eligible_for_downstream,
-    validate_s8_run_for_downstream,
-)
+from behavioral_arbitration.runner import validate_s8_run_for_downstream
 from behavioral_inference.contracts import ProvenanceError
 from project.file_digest import sha256_file
 from project.validation_memo import (
@@ -161,11 +157,22 @@ def select_s8_run_for_packaging(
         run_dir = Path(s8_run_dir).expanduser().resolve()
         if not run_dir.is_dir():
             raise IntakeError(f"Explicit S8 run directory does not exist: {run_dir}")
-        summary = summarize_behavioral_arbitration_project(root)
-        for run in summary.runs:
-            if run.run_dir.resolve() == run_dir:
-                return run
-        # Explicit path outside discovery listing (still usable if valid).
+        session_s8_root = (root / BEHAVIORAL_ARBITRATION_DIRNAME).resolve()
+        try:
+            run_dir.relative_to(session_s8_root)
+            under_session = True
+        except ValueError:
+            under_session = False
+        if under_session:
+            summary = summarize_behavioral_arbitration_run(run_dir)
+            if summary.run_dir.resolve() != run_dir:
+                raise IntakeError(
+                    "Explicit S8 run identity does not match the supplied directory: "
+                    f"{run_dir}"
+                )
+            return summary
+        # Explicit path outside discovery listing remains usable when the
+        # recorded session identity matches the packaging session_root.
         return BehavioralArbitrationRunSummary(
             run_dir=run_dir,
             run_id=run_dir.name,
@@ -208,7 +215,25 @@ def validate_s8_source_for_packaging(
     states: pd.DataFrame | None = None,
     bouts: pd.DataFrame | None = None,
 ) -> S9SourceValidationResult:
-    """Validate a proposed S9 source run (memoized structural/provenance checks)."""
+    """Validate a proposed S9 source run (memoized structural/provenance checks).
+
+    Candidate listing may reuse process-local memo hits. Selected-source
+    confirmation, scientific execution, and publication must call this inside
+    ``authoritative_validation_scope`` so historical successes cannot authorize
+    packaging. Every newly selected source requires a fresh authoritative
+    confirmation. Previous GUI confirmation never authorizes execution.
+
+    Digest-pinning limitations of the existing contracts, unchanged here:
+    S4 ``validate_s4_run_for_downstream`` checks final-pose presence and S3
+    acceptance, while S6 records and rechecks ``final_pose_sha256``. Prepared
+    video may be verified by recorded SHA256 or, when no content hash was
+    recorded, by size/mtime fingerprint only.
+
+    Session binding: an explicit S8 path is preserved as the selected source,
+    but recorded S8/S7/S6 ``session_root`` values and prepared sync/video paths
+    must belong to the packaging session. Custom ``output_root`` does not change
+    that source-session contract.
+    """
 
     root = Path(session_root).expanduser().resolve()
     selected = select_s8_run_for_packaging(root, s8_run_dir=s8_run_dir)
@@ -298,12 +323,12 @@ def _validate_s8_source_uncached(
     except Exception as exc:  # noqa: BLE001 — surface as intake failure
         raise IntakeError(f"S8 downstream validation failed: {exc}") from exc
 
-    if not is_s8_run_eligible_for_downstream(run_dir):
-        raise IntakeError(
-            f"S8 run is not currently eligible for downstream packaging: {run_dir}"
-        )
-
     meta = _load_json_object(run_dir / RUN_META_FILENAME)
+    _assert_session_identity(
+        session_root=session_root,
+        artifact_session_root=_optional_text(meta.get("session_root")),
+        label="S8",
+    )
     status = _optional_text(meta.get("status"))
     if status not in (STATUS_COMPLETED, STATUS_COMPLETED_WITH_WARNINGS):
         raise IntakeError(
@@ -339,6 +364,24 @@ def _validate_s8_source_uncached(
     s6_run_dir = Path(
         _require_text(source_s6.get("run_dir"), "source_s6.run_dir")
     ).resolve()
+    s7_meta_path = s7_run_dir / RUN_META_FILENAME
+    if s7_meta_path.is_file():
+        s7_meta = _load_json_object(s7_meta_path)
+        _assert_session_identity(
+            session_root=session_root,
+            artifact_session_root=_optional_text(s7_meta.get("session_root")),
+            label="linked S7",
+        )
+    s6_meta_path = s6_run_dir / RUN_META_FILENAME
+    if s6_meta_path.is_file():
+        s6_meta_for_session = _load_json_object(s6_meta_path)
+        _assert_session_identity(
+            session_root=session_root,
+            artifact_session_root=_optional_text(
+                s6_meta_for_session.get("session_root")
+            ),
+            label="linked S6",
+        )
 
     # Guard against silent substitution of a different linked run.
     ds_s7 = downstream.get("source_s7_run_id")
@@ -352,8 +395,21 @@ def _validate_s8_source_uncached(
             f"Linked S6 identity mismatch: meta={s6_run_id!r} downstream={ds_s6!r}."
         )
 
-    states_df = states if states is not None else pd.read_parquet(states_path)
-    bouts_df = bouts if bouts is not None else pd.read_parquet(bouts_path)
+    from project.operation_validation import scoped_read_parquet
+
+    try:
+        states_df = (
+            states
+            if states is not None
+            else scoped_read_parquet(states_path, lambda: pd.read_parquet(states_path))
+        )
+        bouts_df = (
+            bouts
+            if bouts is not None
+            else scoped_read_parquet(bouts_path, lambda: pd.read_parquet(bouts_path))
+        )
+    except Exception as exc:  # noqa: BLE001 — unreadable parquet is an intake failure
+        raise IntakeError(f"S8 parquet artifact is unreadable: {exc}") from exc
     _validate_states_table(states_df)
     _validate_bouts_table(bouts_df, n_dense=_unique_dense_count(states_df))
 
@@ -446,6 +502,11 @@ def resolve_prepared_sync_and_video(
             "Prepared sync SHA256 no longer matches recorded S6 lineage digest "
             f"(recorded={recorded_sync_sha}, live={live_sync_sha})."
         )
+    _assert_path_belongs_to_session(
+        session_root=session_root,
+        path=sync_path,
+        label="prepared_sync",
+    )
 
     # Cross-check S4 vs S5 recorded paths when both present.
     s4_sync = _optional_text(source_s4.get("prepared_sync"))
@@ -491,6 +552,12 @@ def resolve_prepared_sync_and_video(
     elif video_path is not None and not video_path.is_file():
         raise IntakeError(
             f"Recorded prepared video path is not available: {video_path}"
+        )
+    if video_path is not None:
+        _assert_path_belongs_to_session(
+            session_root=session_root,
+            path=video_path,
+            label="prepared_video",
         )
 
     if video_sha_recorded is None and video_path is not None:
@@ -652,15 +719,56 @@ def _load_status(run_dir: Path) -> str | None:
 
 
 def _load_json_object(path: Path) -> dict[str, Any]:
+    from project.operation_validation import load_json_object_cached
+
     if not path.is_file():
         raise IntakeError(f"Required JSON missing: {path}")
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise IntakeError(f"Could not read JSON {path}: {exc}") from exc
-    if not isinstance(payload, dict):
-        raise IntakeError(f"JSON root must be an object: {path}")
+    payload = load_json_object_cached(path)
+    if payload is None:
+        raise IntakeError(f"Could not read JSON {path}")
     return payload
+
+
+def _assert_session_identity(
+    *,
+    session_root: Path,
+    artifact_session_root: str | None,
+    label: str,
+) -> None:
+    """Refuse silent combination of unrelated session identities.
+
+    An explicit S8 path is not sufficient evidence of session binding. When an
+    artifact records ``session_root``, it must resolve to the packaging session.
+    Custom publication ``output_root`` remains independent of this source check.
+    Explicit S8 directories outside the default discovery listing remain usable
+    when their recorded session identity matches.
+    """
+
+    if artifact_session_root is None:
+        return
+    recorded = Path(artifact_session_root).expanduser().resolve()
+    requested = Path(session_root).expanduser().resolve()
+    if recorded != requested:
+        raise IntakeError(
+            f"{label} session identity {recorded} does not match packaging "
+            f"session_root {requested}."
+        )
+
+
+def _assert_path_belongs_to_session(
+    *,
+    session_root: Path,
+    path: Path,
+    label: str,
+) -> None:
+    resolved = Path(path).expanduser().resolve()
+    root = Path(session_root).expanduser().resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise IntakeError(
+            f"{label} path {resolved} is outside packaging session_root {root}."
+        ) from exc
 
 
 def _optional_text(value: Any) -> str | None:

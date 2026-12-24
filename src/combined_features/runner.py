@@ -970,13 +970,11 @@ def _report_progress(
 
 
 def _load_json_object(path: Path) -> dict[str, Any]:
-    try:
-        with path.open("r", encoding="utf-8") as stream:
-            payload = json.load(stream)
-    except (OSError, json.JSONDecodeError) as exc:
-        raise CombinedFeaturesError(f"Could not load JSON: {path}: {exc}") from exc
-    if not isinstance(payload, dict):
-        raise CombinedFeaturesError(f"JSON root must be an object: {path}")
+    from project.operation_validation import load_json_object_cached
+
+    payload = load_json_object_cached(path)
+    if payload is None:
+        raise CombinedFeaturesError(f"Could not load JSON: {path}")
     return payload
 
 

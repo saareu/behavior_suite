@@ -7,7 +7,6 @@ in-memory package results. Sprint 3 immutable publication lives in
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -16,6 +15,8 @@ from typing import Any
 import pandas as pd  # type: ignore[import-untyped]
 
 from behavioral_arbitration.contracts import QC_FILENAME
+from project.operation_validation import scoped_read_parquet
+from project.validation_policy import authoritative_validation_scope
 from results_packaging.bout_mapping import map_bout_boundaries_to_prepared_frames
 from results_packaging.bouts import assert_lossless_bout_copy, package_behavior_bouts
 from results_packaging.config import (
@@ -154,6 +155,11 @@ def run_sprint2_from_session(
 
 
 def _run_core(request: ResultsPackagingRequest) -> dict[str, Any]:
+    with authoritative_validation_scope():
+        return _run_core_authoritative(request)
+
+
+def _run_core_authoritative(request: ResultsPackagingRequest) -> dict[str, Any]:
     session_root = Path(request.session_root).expanduser().resolve()
     if not session_root.is_dir():
         raise IntakeError(f"Session root does not exist: {session_root}")
@@ -184,7 +190,9 @@ def _run_core(request: ResultsPackagingRequest) -> dict[str, Any]:
         target_fps=config.fps,
     )
 
-    s8_bouts = pd.read_parquet(source.bouts_path)
+    s8_bouts = scoped_read_parquet(
+        source.bouts_path, lambda: pd.read_parquet(source.bouts_path)
+    )
     bout_map = map_bout_boundaries_to_prepared_frames(
         s8_bouts, sync.sync_index, fps=config.fps
     )
@@ -242,7 +250,9 @@ def _run_core(request: ResultsPackagingRequest) -> dict[str, Any]:
     )
     assert_lossless_bout_copy(s8_bouts, packaged)
 
-    states = pd.read_parquet(source.states_path)
+    states = scoped_read_parquet(
+        source.states_path, lambda: pd.read_parquet(source.states_path)
+    )
     s8_qc_metrics = _load_s8_qc_metrics(source.s8_run_dir)
     ethogram = build_ethogram_summary(
         packaged_bouts=packaged,
@@ -330,13 +340,12 @@ def _review_params_from_defaults(defaults: ReviewEmitV1Defaults) -> ReviewEmitV1
 
 
 def _load_s8_qc_metrics(s8_run_dir: Path) -> dict[str, Any] | None:
+    from project.operation_validation import load_json_object_cached
+
     qc_path = Path(s8_run_dir) / QC_FILENAME
     if not qc_path.is_file():
         return None
-    try:
-        payload = json.loads(qc_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
+    payload = load_json_object_cached(qc_path)
     metrics = payload.get("metrics") if isinstance(payload, Mapping) else None
     return dict(metrics) if isinstance(metrics, Mapping) else None
 

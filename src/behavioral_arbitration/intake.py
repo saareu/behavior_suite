@@ -6,7 +6,6 @@ Overall S7 eligibility does **not** automatically imply S8 readiness.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -517,12 +516,11 @@ def validate_joint_s7_s6_for_s8(
 
 
 def _load_json(path: Path) -> dict[str, Any]:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise IntakeError(f"Could not read JSON: {path}: {exc}") from exc
-    if not isinstance(payload, dict):
-        raise IntakeError(f"JSON root must be an object: {path}")
+    from project.operation_validation import load_json_object_cached
+
+    payload = load_json_object_cached(path)
+    if payload is None:
+        raise IntakeError(f"Could not read JSON: {path}")
     return payload
 
 

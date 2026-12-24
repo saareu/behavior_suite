@@ -568,7 +568,22 @@ def is_s5_run_eligible_for_downstream(s5_run_dir: Path | str) -> bool:
 def validate_s5_run_for_downstream(s5_run_dir: Path | str) -> dict[str, Any]:
     """Validate a completed S5 run for downstream use (staleness-aware)."""
 
+    from project.operation_validation import scoped_validation
+    from project.validation_memo import artifact_fingerprint, run_dir_fingerprint
+
     run_dir = Path(s5_run_dir).expanduser().resolve()
+    fingerprint = (
+        run_dir_fingerprint(run_dir, (BLOB_FEATURES_FILENAME, RUN_META_FILENAME)),
+        artifact_fingerprint(run_dir / "run_meta.json"),
+    )
+    return scoped_validation(
+        kind="validate_s5_run_for_downstream",
+        key=fingerprint,
+        compute=lambda: _validate_s5_run_for_downstream_uncached(run_dir),
+    )
+
+
+def _validate_s5_run_for_downstream_uncached(run_dir: Path) -> dict[str, Any]:
     if not run_dir.is_dir():
         raise BlobFeaturesError(f"S5 run directory does not exist: {run_dir}")
 
@@ -661,13 +676,11 @@ def _report_progress(
 
 
 def _load_json_object(path: Path) -> dict[str, Any]:
-    try:
-        with path.open("r", encoding="utf-8") as stream:
-            payload = json.load(stream)
-    except (OSError, json.JSONDecodeError) as exc:
-        raise BlobFeaturesError(f"Could not load JSON: {path}: {exc}") from exc
-    if not isinstance(payload, dict):
-        raise BlobFeaturesError(f"JSON root must be an object: {path}")
+    from project.operation_validation import load_json_object_cached
+
+    payload = load_json_object_cached(path)
+    if payload is None:
+        raise BlobFeaturesError(f"Could not load JSON: {path}")
     return payload
 
 

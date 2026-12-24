@@ -2,19 +2,23 @@
 
 **Status:** Authorized. Phase 0 accepted. Architectural decisions locked.
 Increment A (GUI-thread isolation) is **accepted and integrated**.
-Increments B–F are not started. Sprint 5 is **not** complete.  
-**Date:** 2026-12-20  
+Increment B (S9 discovery and authoritative source-consistent packaging),
+including B.1–B.4, is **accepted and integrated**.
+Increments C–F are not started. Sprint 5 is **not** complete.  
+**Date:** 2026-12-24  
 **Baseline (Phase 0 / Increment A):** `d087f1c150cc9d3245820d8003ba24d49e2e961a`  
+**Baseline (Increment B):** `e1c79554fa696124e17f51099b6913b6c8553a0b`  
 **Scope:** Discovery cost reduction and cross-subsystem UI consistency (original
 post-C3 P2 package).  
 **Authority:** Phase 0 Architecture, Performance and UI Consistency Audit
-accepted; Increment A authorized, verified, and integrated under the decisions
-below.  
+accepted; Increment A authorized, verified, and integrated; Increment B
+including B.1–B.4 accepted and integrated under the decisions below.  
 **Related:** [`active_development_priority.md`](active_development_priority.md),
+[`product_quality_sprint_5_increment_b_architecture.md`](product_quality_sprint_5_increment_b_architecture.md),
 [`product_quality_sprint_4_workflow_continuity.md`](product_quality_sprint_4_workflow_continuity.md),
 [`product_quality_sprint_1_async_discovery.md`](product_quality_sprint_1_async_discovery.md).
 
-Do **not** begin Increments B–F from this document.
+Do **not** begin Increments C–F from this document.
 Do **not** mark Sprint 5 complete.
 Do **not** mark the S10 Bulk Review MVP complete.
 
@@ -30,8 +34,8 @@ source-selection contracts.
 
 ## Locked architectural decisions (2026-12-17)
 
-These decisions authorize Sprint 5 and bind Increment A. They do not authorize
-Increments B–F.
+These decisions authorize Sprint 5 and bind Increments A and B. They do not
+authorize Increments C–F.
 
 1. Preserve authoritative scientific validation, provenance, and dependency
    checks.
@@ -64,7 +68,7 @@ Increments B–F.
 | Increment | Scope | Status |
 | --- | --- | --- |
 | A | GUI-thread isolation of remaining expensive session-open, handoff, rediscovery, and redundant PI-report refresh work | **Accepted and integrated** |
-| B | S9 candidate listing vs selected-source validation; memoization audit before cache expansion | Not started |
+| B | S9 candidate listing vs selected-source validation; memoization audit before cache expansion | **Accepted and integrated** (including B.1–B.4) |
 | C | Inline discovery-error consistency | Not started |
 | D | Shared status-strip / remaining UI consistency | Not started |
 | E | Responsive layout, including S10 Bulk minimum-height | Not started |
@@ -174,6 +178,64 @@ force a new scan.
   `test_open_in_editor_and_conflict_navigate_to_timeline` run remains **not
   passed**.
 
+### Increment B — S9 listing, authoritative validation, and consumed snapshots
+
+Increment B lists S9 packaging candidates separately from fully validating the
+selected source. Unvalidated candidates are never represented as confirmed
+eligible. Authoritative scientific execution and publication collect fresh
+evidence. Immutable consumed-byte snapshots bind hash and parse to the same
+bytes. Independent publication revalidation remains a fresh live-source check.
+
+Architecture:
+[`product_quality_sprint_5_increment_b_architecture.md`](product_quality_sprint_5_increment_b_architecture.md).
+
+**Increment B status: accepted and integrated** against baseline
+`e1c79554fa696124e17f51099b6913b6c8553a0b`, including B.1 authoritative
+execution validation, B.2/B.3 operation-scoped reuse, and B.4 consumed-byte
+snapshots.
+
+#### Verification (2026-12-24)
+
+| Area | Result |
+| --- | --- |
+| Listing vs selected validation | Candidate listing does not packaging-validate every S8 run. Unvalidated sources cannot authorize packaging. Selected confirmation is asynchronous and identity-gated. |
+| Authoritative scopes | Execution, selected confirmation, and publication collect fresh evidence. Nested publication revalidation uses an independent fresh scope. Historical process-local cache hits do not authorize packaging. |
+| Consumed snapshots | Hash and parse use the same captured bytes. Files `<= 64 MiB` stay in memory; larger consumed files use a private temporary snapshot. Session E consumed tables remained in memory. The real `> 64 MiB` path was exercised with disposable synthetic artifacts. |
+| Publication consistency | Demonstrated same-size preserved-mtime replacement between hash and parse cannot publish sibling science. Independent pre-publication revalidation remains live. |
+| Missing `session_root` | Same-session historical artifacts without recorded `session_root` remain usable. Intact foreign S8 lineage with omitted `session_root` fails closed because prepared sync/video must belong to the packaging session. |
+
+Suites:
+
+- `tests/ui/test_increment_b_s9_discovery.py`
+- `tests/ui/test_increment_b_final_safety.py`
+- `tests/ui/test_increment_b1_authoritative_validation.py`
+- `tests/ui/test_increment_b3_authoritative_reuse.py`
+- `tests/ui/test_increment_b4_hash_consumption.py`
+- `tests/project/test_authoritative_validation_policy.py`
+- `tests/project/test_consumed_artifact_snapshot.py`
+- `tests/results_packaging/test_missing_session_root_compat.py`
+- Related S9 eligibility, publication, runner, GUI, and responsiveness regressions
+
+Recorded process outcomes for this integration: **122** focused B.1–B.4 /
+snapshot / packaging tests passed (exit **0**); **4** missing-`session_root`
+compatibility tests passed (exit **0**); **39** S9 discovery/GUI/safety tests
+had passing assertions, with process exit **`-1073740791`** (`0xC0000409`)
+from known Qt teardown abort after assertions. That aborting run is **not**
+classified as passed. Known Qt native-abort debt remains disclosed separately.
+
+#### Remaining Increment B limitations
+
+- Prepared video keeps the existing path / recorded-hash / size-mtime contract.
+- Unparsed S6/S7 lineage files remain stream-hashed.
+- Artifacts that omit recorded `session_root` skip the identity check. Intact
+  foreign prepared sources still fail closed. Rewriting a foreign run's
+  prepared-source paths onto the packaging session remains a compatibility
+  limitation.
+- Consumed files larger than 64 MiB use private temporary snapshots for the
+  duration of one authoritative scope.
+- Inline discovery-error consistency remains Increment C.
+- S10 Refresh draft/WriterLock semantics remain outstanding.
+
 ---
 
 ## Recovered original scope (post-C3 audit)
@@ -210,7 +272,10 @@ Acceptance must demonstrate measured discovery and UI-consistency improvements
 without weakening eligibility, lineage, or explicit source-selection contracts.
 Increment A acceptance is GUI isolation with Session E before/after
 measurement, eligibility equivalence, stale-result rejection, and recorded
-test process exit codes.
+test process exit codes. Increment B acceptance is S9 listing versus selected
+authoritative validation, fresh operation scopes, immutable consumed snapshots,
+independent publication revalidation, Session E consistency/performance
+evidence, and recorded test process exit codes.
 
 ---
 
@@ -226,8 +291,9 @@ test process exit codes.
 
 ## Explicit non-goals
 
-- Beginning Increments B–F.
-- Expanding process-local cache use before the Increment B fingerprint audit.
+- Beginning Increments C–F.
+- Expanding process-local cache use beyond the Increment B operation-scoped
+  reuse already accepted.
 - Persistent or TTL scientific eligibility caches.
 - Representing unvalidated S9 candidates as confirmed eligible.
 - S10 Refresh closing an active draft or releasing WriterLock.

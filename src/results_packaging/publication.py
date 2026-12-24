@@ -24,11 +24,13 @@ from behavioral_inference.contracts import BEHAVIORAL_INFERENCE_DIRNAME
 from combined_features.contracts import COMBINED_FEATURES_DIRNAME
 from preprocess.models import OperationProgress
 from project.file_digest import sha256_file
+from project.operation_validation import scoped_read_parquet
 from project.validation_memo import (
     artifact_fingerprint,
     memoized_validation,
     run_dir_fingerprint,
 )
+from project.validation_policy import authoritative_validation_scope
 from results_packaging.config import ResultsPackagingConfig
 from results_packaging.contracts import (
     BEHAVIOR_BOUTS_FILENAME,
@@ -101,6 +103,16 @@ def run_results_packaging_publication(
 ) -> ResultsPackageRunResult:
     """Validate, package, QC, revalidate, and atomically publish an S9 run."""
 
+    with authoritative_validation_scope():
+        return _run_results_packaging_publication(
+            request, progress_callback=progress_callback
+        )
+
+
+def _run_results_packaging_publication(
+    request: Any,
+    progress_callback: ProgressCallback | None = None,
+) -> ResultsPackageRunResult:
     from results_packaging.runner import run_results_packaging_sprint2
 
     session_root = Path(request.session_root).expanduser().resolve()
@@ -254,8 +266,12 @@ def run_results_packaging_publication(
             total_units=total_phases,
             is_indeterminate=False,
         )
-        s8_bouts = pd.read_parquet(preflight.bouts_path)
-        states = pd.read_parquet(preflight.states_path)
+        s8_bouts = scoped_read_parquet(
+            preflight.bouts_path, lambda: pd.read_parquet(preflight.bouts_path)
+        )
+        states = scoped_read_parquet(
+            preflight.states_path, lambda: pd.read_parquet(preflight.states_path)
+        )
         qc_summary = evaluate_results_package_qc(
             sync=sprint2.sync,
             packaged_bouts=sprint2.behavior_bouts,
@@ -755,11 +771,12 @@ def _revalidate_sources_before_publish(
     require_prepared_video: bool,
     recorded: Mapping[str, Any],
 ) -> None:
-    live = validate_s8_source_for_packaging(
-        session_root,
-        s8_run_dir=s8_run_dir,
-        require_prepared_video=require_prepared_video,
-    )
+    with authoritative_validation_scope(fresh=True):
+        live = validate_s8_source_for_packaging(
+            session_root,
+            s8_run_dir=s8_run_dir,
+            require_prepared_video=require_prepared_video,
+        )
     if live.states_sha256.lower() != str(recorded["s8_states_sha256"]).lower():
         raise ProvenanceError("S8 behavior_states SHA256 changed during S9 processing.")
     if live.bouts_sha256.lower() != str(recorded["s8_bouts_sha256"]).lower():

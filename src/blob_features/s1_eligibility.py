@@ -7,7 +7,6 @@ subsystems have not been run.
 
 from __future__ import annotations
 
-import json
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -48,7 +47,25 @@ def validate_s1_for_blob_features(session_root_or_preprocess: Path | str) -> Eli
     preprocess directory itself. Upstream S2–S4 directories are never consulted.
     """
 
+    from project.operation_validation import scoped_validation
+    from project.validation_memo import artifact_fingerprint
+
     session_root, preprocess_dir = _resolve_preprocess_dir(session_root_or_preprocess)
+    fingerprint = tuple(
+        artifact_fingerprint(preprocess_dir / name) for name in REQUIRED_S1_FILES
+    )
+    return scoped_validation(
+        kind="validate_s1_for_blob_features",
+        key=(str(session_root), str(preprocess_dir), *fingerprint),
+        compute=lambda: _validate_s1_for_blob_features_uncached(
+            session_root, preprocess_dir
+        ),
+    )
+
+
+def _validate_s1_for_blob_features_uncached(
+    session_root: Path, preprocess_dir: Path
+) -> EligibleS1Input:
     if not preprocess_dir.is_dir():
         raise BlobFeaturesError(f"Preprocess directory does not exist: {preprocess_dir}")
 
@@ -162,12 +179,11 @@ def _resolve_preprocess_dir(session_root_or_preprocess: Path | str) -> tuple[Pat
 
 
 def _load_json_object(path: Path) -> dict[str, Any]:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise BlobFeaturesError(f"prepare_meta.json is unreadable or invalid: {exc}") from exc
-    if not isinstance(payload, dict):
-        raise BlobFeaturesError("prepare_meta.json must contain a JSON object.")
+    from project.operation_validation import load_json_object_cached
+
+    payload = load_json_object_cached(path)
+    if payload is None:
+        raise BlobFeaturesError(f"prepare_meta.json is unreadable or invalid: {path}")
     return payload
 
 

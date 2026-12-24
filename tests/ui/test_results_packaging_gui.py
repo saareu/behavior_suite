@@ -68,10 +68,6 @@ def _eligible_patches(info: dict[str, Any]):
             side_effect=fake_validate,
         ),
         patch(
-            "results_packaging.eligibility.is_s8_run_eligible_for_downstream",
-            return_value=True,
-        ),
-        patch(
             "behavioral_arbitration.runner.validate_s8_run_for_downstream",
             side_effect=fake_validate,
             raising=False,
@@ -84,11 +80,6 @@ def _eligible_patches(info: dict[str, Any]):
         patch(
             "behavioral_arbitration.run_discovery.validate_s8_run_for_downstream",
             side_effect=fake_validate,
-            raising=False,
-        ),
-        patch(
-            "behavioral_arbitration.run_discovery.is_s8_run_eligible_for_downstream",
-            return_value=True,
             raising=False,
         ),
     )

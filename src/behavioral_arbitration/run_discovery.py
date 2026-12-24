@@ -15,7 +15,6 @@ Canceled runs keep the outward ``failed_or_incomplete`` discovery classification
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -39,13 +38,14 @@ from behavioral_arbitration.contracts import (
     STATUS_FAILED,
     PublicationError,
 )
-from behavioral_arbitration.runner import (
-    is_s8_run_eligible_for_downstream,
-    validate_s8_run_for_downstream,
-)
+from behavioral_arbitration.runner import validate_s8_run_for_downstream
 from behavioral_inference.contracts import ProvenanceError
 from behavioral_inference.run_discovery import find_latest_eligible_s7_run
 from behavioral_inference.runner import is_s7_run_eligible_for_downstream
+from project.operation_validation import (
+    operation_cached_json_mapping,
+    operation_validation_scope,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +113,20 @@ def summarize_behavioral_arbitration_project(
     if not root.is_dir():
         raise PublicationError(f"Session root does not exist: {root}")
 
+    with operation_validation_scope():
+        return _summarize_behavioral_arbitration_project(
+            root,
+            eligible_s7_available=eligible_s7_available,
+            no_s7_reason=no_s7_reason,
+        )
+
+
+def _summarize_behavioral_arbitration_project(
+    root: Path,
+    *,
+    eligible_s7_available: bool | None,
+    no_s7_reason: str | None,
+) -> BehavioralArbitrationProjectSummary:
     run_root = root / BEHAVIORAL_ARBITRATION_DIRNAME
     runs = tuple(sorted(_discover_runs(run_root), key=_run_sort_key, reverse=True))
     if eligible_s7_available is None:
@@ -127,6 +141,16 @@ def summarize_behavioral_arbitration_project(
         eligible_s7_available=s7_ok,
         no_s7_reason=None if s7_ok else reason,
     )
+
+
+def summarize_behavioral_arbitration_run(
+    run_dir: Path | str,
+) -> BehavioralArbitrationRunSummary:
+    """Summarize one S8 run directory without walking sibling candidates."""
+
+    resolved = Path(run_dir).expanduser().resolve()
+    with operation_validation_scope():
+        return _summarize_run(resolved)
 
 
 def find_latest_eligible_s8_run(
@@ -264,11 +288,9 @@ def _classify_run(
     except Exception as exc:  # noqa: BLE001 — discovery must not crash
         return MISSING_REQUIRED_ARTIFACTS, (str(exc),)
 
-    if is_s8_run_eligible_for_downstream(run_dir):
-        if status == STATUS_COMPLETED_WITH_WARNINGS or warning_count > 0:
-            return COMPLETED_WITH_WARNINGS, ()
-        return ELIGIBLE_DOWNSTREAM, ()
-    return STALE_SOURCE, ()
+    if status == STATUS_COMPLETED_WITH_WARNINGS or warning_count > 0:
+        return COMPLETED_WITH_WARNINGS, ()
+    return ELIGIBLE_DOWNSTREAM, ()
 
 
 def _run_sort_key(run: BehavioralArbitrationRunSummary) -> tuple[datetime, str]:
@@ -289,14 +311,9 @@ def _load_json_mapping(path: Path, errors: list[str]) -> dict[str, Any]:
     if not path.is_file():
         errors.append(f"missing {path.name}")
         return {}
-    try:
-        with path.open("r", encoding="utf-8") as stream:
-            payload = json.load(stream)
-    except (OSError, json.JSONDecodeError) as exc:
-        errors.append(f"unreadable {path.name}: {exc}")
-        return {}
-    if not isinstance(payload, dict):
-        errors.append(f"{path.name} is not a JSON object")
+    payload = operation_cached_json_mapping(path)
+    if payload is None:
+        errors.append(f"unreadable {path.name}")
         return {}
     return payload
 

@@ -59,10 +59,6 @@ def _eligible_patches(info: dict[str, Any]):
             side_effect=fake_validate,
         ),
         patch(
-            "results_packaging.eligibility.is_s8_run_eligible_for_downstream",
-            return_value=True,
-        ),
-        patch(
             "behavioral_arbitration.runner.validate_s8_run_for_downstream",
             side_effect=fake_validate,
             raising=False,
@@ -75,11 +71,6 @@ def _eligible_patches(info: dict[str, Any]):
         patch(
             "behavioral_arbitration.run_discovery.validate_s8_run_for_downstream",
             side_effect=fake_validate,
-            raising=False,
-        ),
-        patch(
-            "behavioral_arbitration.run_discovery.is_s8_run_eligible_for_downstream",
-            return_value=True,
             raising=False,
         ),
     )
@@ -184,7 +175,10 @@ def test_begin_packaging_launch_is_nonblocking(
         with pytest.raises(ResultsPackagingUiError):
             controller.begin_packaging_launch()
         controller.execute_packaging_launch(identity)
-        assert validate_calls["n"] == before + 1
+        # B.3: previous GUI confirmation never authorizes execution. The
+        # controller no longer duplicates the scientific walk; publication is
+        # the independent fresh preflight. This fake runner skips publication.
+        assert validate_calls["n"] == before
         controller.record_failure("done", expected_identity=identity)
 
 

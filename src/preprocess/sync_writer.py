@@ -543,8 +543,12 @@ def _optional_scalar(name: str, array: np.ndarray) -> Any | None:
 
 
 def _load_sync_archive(path: Path) -> PreparedSyncData:
+    return _load_sync_source(path, display=path)
+
+
+def _load_sync_source(source: Any, *, display: Path) -> PreparedSyncData:
     try:
-        with np.load(path, allow_pickle=False) as archive:
+        with np.load(source, allow_pickle=False) as archive:
             actual_keys = set(archive.files)
             expected_keys = set(PREPARED_SYNC_NPZ_KEYS)
             if actual_keys != expected_keys:
@@ -561,7 +565,9 @@ def _load_sync_archive(path: Path) -> PreparedSyncData:
     except SyncValidationError:
         raise
     except (OSError, ValueError, KeyError) as exc:
-        raise SyncValidationError(f"Could not load prepared sync NPZ {path}: {exc}") from exc
+        raise SyncValidationError(
+            f"Could not load prepared sync NPZ {display}: {exc}"
+        ) from exc
 
     try:
         sync = PreparedSyncData(
@@ -632,6 +638,27 @@ def _load_sync_archive(path: Path) -> PreparedSyncData:
     return sync
 
 
+def _authoritative_sync_snapshot_source(resolved: Path) -> Any | None:
+    try:
+        from project.operation_validation import AuthoritativeEvidenceScope
+        from project.validation_policy import (
+            authoritative_validation_active,
+            current_authoritative_scope,
+        )
+    except ImportError:  # pragma: no cover - project is part of the suite
+        return None
+
+    if not authoritative_validation_active():
+        return None
+    scope = current_authoritative_scope()
+    if not isinstance(scope, AuthoritativeEvidenceScope):
+        return None
+    if scope.snapshot_for(resolved) is None and not resolved.is_file():
+        raise SyncValidationError(f"Prepared sync NPZ does not exist: {resolved}")
+    snapshot = scope.consume_snapshot(resolved)
+    return snapshot.numpy_source()
+
+
 def load_prepared_sync_npz(path: Path) -> PreparedSyncData:
     """Load and strictly validate a prepared synchronization NPZ artifact.
 
@@ -641,9 +668,14 @@ def load_prepared_sync_npz(path: Path) -> PreparedSyncData:
     """
 
     sync_path = Path(path).expanduser()
+    resolved = sync_path.resolve()
+    snapshot_source = _authoritative_sync_snapshot_source(resolved)
+    if snapshot_source is not None:
+        return _load_sync_source(snapshot_source, display=resolved)
+
     if not sync_path.is_file():
         raise SyncValidationError(f"Prepared sync NPZ does not exist: {sync_path}")
-    return _load_sync_archive(sync_path.resolve())
+    return _load_sync_archive(resolved)
 
 
 def _create_temporary_npz_path(destination: Path) -> Path:

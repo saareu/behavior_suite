@@ -62,20 +62,46 @@ def memoized_validation(
 ) -> T:
     """Return a cached validation result or compute and store one."""
 
-    key = (kind, fingerprint)
-    with _lock:
-        cached = _cache.get(key)
-        if cached is not None:
-            _cache.move_to_end(key)
-            return cached  # type: ignore[no-any-return]
+    from project.operation_validation import (
+        authoritative_reuse_key,
+        operation_reuse,
+        protect_reuse_value,
+        reuse_identical,
+    )
+    from project.validation_policy import authoritative_validation_active
 
-    value = compute()
-    with _lock:
-        _cache[key] = value
-        _cache.move_to_end(key)
-        while len(_cache) > _CACHE_MAX:
-            _cache.popitem(last=False)
-    return value
+    def _process_memo() -> T:
+        key = (kind, fingerprint)
+        with _lock:
+            cached = _cache.get(key)
+            if cached is not None:
+                _cache.move_to_end(key)
+                return protect_reuse_value(cached)  # type: ignore[no-any-return]
+
+        value = compute()
+        with _lock:
+            _cache[key] = protect_reuse_value(value)
+            _cache.move_to_end(key)
+            while len(_cache) > _CACHE_MAX:
+                _cache.popitem(last=False)
+        return value
+
+    if authoritative_validation_active():
+        # Recompute from current artifacts. Reuse identical successful evidence
+        # only inside this authoritative boundary. Store a later success so
+        # discovery can observe the fresh result, but never authorize from a
+        # prior process-local hit.
+        reuse_key = authoritative_reuse_key(fingerprint)
+        value = reuse_identical(kind=kind, key=reuse_key, compute=compute)
+        key = (kind, fingerprint)
+        with _lock:
+            _cache[key] = protect_reuse_value(value)
+            _cache.move_to_end(key)
+            while len(_cache) > _CACHE_MAX:
+                _cache.popitem(last=False)
+        return protect_reuse_value(value)  # type: ignore[no-any-return]
+
+    return operation_reuse(kind=kind, key=fingerprint, compute=_process_memo)
 
 
 def clear_validation_memo() -> None:

@@ -101,15 +101,21 @@ def write_blob_features_parquet(path: Path | str, table: pd.DataFrame) -> Path:
 def load_blob_features_table(path: Path | str) -> pd.DataFrame:
     """Load a previously written blob_features.parquet."""
 
+    from project.operation_validation import scoped_read_parquet
+
     file_path = Path(path).expanduser().resolve()
     if not file_path.is_file():
         raise BlobFeaturesError(f"blob_features.parquet is missing: {file_path}")
-    try:
-        frame = pd.read_parquet(file_path)
-    except Exception as exc:  # noqa: BLE001 — surface as S5 error
-        raise BlobFeaturesError(
-            f"Could not read blob_features.parquet: {file_path}: {exc}"
-        ) from exc
+
+    def _read() -> pd.DataFrame:
+        try:
+            return pd.read_parquet(file_path)
+        except Exception as exc:  # noqa: BLE001 — surface as S5 error
+            raise BlobFeaturesError(
+                f"Could not read blob_features.parquet: {file_path}: {exc}"
+            ) from exc
+
+    frame = scoped_read_parquet(file_path, _read)
     missing = [name for name in BLOB_FEATURES_COLUMNS if name not in frame.columns]
     if missing:
         raise BlobFeaturesError(

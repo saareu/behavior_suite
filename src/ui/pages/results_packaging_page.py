@@ -43,6 +43,7 @@ from results_packaging.media_csv_export.contracts import (
     SELECTION_EXPORT_PROFILE,
     ExportError,
 )
+from ui.continuity.continue_handoff import CONTINUE_BUTTON_LABELS, continue_enabled
 from ui.controllers.results_export_support import (
     ExportRequestIdentity,
     ExportUiSettings,
@@ -51,6 +52,8 @@ from ui.controllers.results_packaging_controller import (
     DiscoveryRequestIdentity,
     DiscoverySnapshot,
     PackagingRequestIdentity,
+    PackagingSourceValidationIdentity,
+    PackagingSourceValidationSnapshot,
     ResultsPackagingController,
     ResultsPackagingUiError,
     ResultsPackagingUiSettings,
@@ -64,7 +67,6 @@ from ui.tasks import (
     format_pipeline_progress,
     format_task_duration,
 )
-from ui.continuity.continue_handoff import CONTINUE_BUTTON_LABELS, continue_enabled
 from ui.workspace.page_binding import request_shared_session
 
 
@@ -86,8 +88,12 @@ class ResultsPackagingPage(QWidget):
         self.controller = controller or ResultsPackagingController()
         self.task_runner = GuiTaskRunner(self)
         self.discovery_runner = GuiTaskRunner(self)
+        self.source_validation_runner = GuiTaskRunner(self)
         self._syncing_widgets = False
         self._active_discovery_identity: DiscoveryRequestIdentity | None = None
+        self._active_source_validation_identity: (
+            PackagingSourceValidationIdentity | None
+        ) = None
         self._active_packaging_identity: PackagingRequestIdentity | None = None
         self._active_export_identity: ExportRequestIdentity | None = None
         self._started_at: float | None = None
@@ -103,8 +109,10 @@ class ResultsPackagingPage(QWidget):
         return (
             self.task_runner.is_running
             or self.discovery_runner.is_running
+            or self.source_validation_runner.is_running
             or self.controller.state.task_running
             or self.controller.state.discovery_running
+            or self.controller.state.packaging_validation_running
         )
 
     def set_session(self, session_root: Path | str) -> None:
@@ -602,7 +610,10 @@ class ResultsPackagingPage(QWidget):
         self.set_session(text)
 
     def _refresh_discovery(self) -> None:
-        if not self._guard_idle("refresh discovery"):
+        if self._listing_or_science_busy() or self.controller.state.task_running:
+            self.status_message.emit(
+                "Cannot refresh discovery while an S9 task is active."
+            )
             return
         if self.controller.state.session_root is None:
             QMessageBox.information(
@@ -667,8 +678,9 @@ class ResultsPackagingPage(QWidget):
             return
         self.refresh_from_state()
         self.status_message.emit(
-            f"S9 discovery complete for {identity.session_root.name}."
+            f"S9 candidate listing complete for {identity.session_root.name}."
         )
+        self._start_selected_packaging_validation()
 
     def _on_discovery_error(
         self, exc: BaseException, identity: DiscoveryRequestIdentity
@@ -700,7 +712,122 @@ class ResultsPackagingPage(QWidget):
             and identity.request_id == self._active_discovery_identity.request_id
         ):
             self._active_discovery_identity = None
-        if not self.controller.state.task_running and not self.discovery_runner.is_running:
+        if (
+            not self.controller.state.task_running
+            and not self.discovery_runner.is_running
+            and not self.source_validation_runner.is_running
+            and not self.controller.state.packaging_validation_running
+        ):
+            self.progress.setVisible(False)
+            if self.controller.state.run_stage == "Not started":
+                self.stage_label.setText(self.controller.state.run_stage)
+        self._update_enabled()
+        self._emit_running_changed()
+        self.task_finished.emit()
+
+    def _start_selected_packaging_validation(self) -> None:
+        identity = self.controller.state.active_packaging_validation_identity
+        if identity is None:
+            identity = self.controller.begin_selected_packaging_validation()
+        if identity is None:
+            self.refresh_from_state()
+            return
+        self._launch_source_validation_worker(identity)
+
+    def _launch_source_validation_worker(
+        self, identity: PackagingSourceValidationIdentity
+    ) -> None:
+        self._active_source_validation_identity = identity
+        self.progress.setRange(0, 0)
+        self.progress.setVisible(True)
+        self.stage_label.setText("Validating selected S8 packaging source…")
+        self._update_enabled()
+        self._emit_running_changed()
+        if self.source_validation_runner.is_running:
+            return
+        context = GuiTaskContext(
+            task_id=uuid4().hex,
+            task_kind=GuiTaskKind.RESULTS_PACKAGING_SOURCE_VALIDATION,
+            project_dir=identity.session_root,
+            raw_video_path=None,
+            generation=identity.generation,
+        )
+
+        def _operation() -> PackagingSourceValidationSnapshot:
+            return self.controller.collect_selected_packaging_validation(identity)
+
+        try:
+            self.source_validation_runner.start(
+                _operation,
+                task_name="S9 selected-source packaging validation",
+                context=context,
+                on_success=lambda result: self._on_source_validation_success(
+                    result, identity
+                ),
+                on_error=lambda exc: self._on_source_validation_error(exc, identity),
+                on_finished=lambda: self._on_source_validation_finished(identity),
+            )
+        except TaskAlreadyRunningError:
+            return
+
+    def _on_source_validation_success(
+        self, result: object, identity: PackagingSourceValidationIdentity
+    ) -> None:
+        if not isinstance(result, PackagingSourceValidationSnapshot):
+            self.unexpected_error.emit(
+                f"Unexpected S9 source-validation result type: {type(result)!r}"
+            )
+            return
+        accepted = self.controller.apply_selected_packaging_validation(result)
+        if not accepted:
+            self.status_message.emit(
+                "Ignored stale S9 packaging validation after source or session change."
+            )
+            return
+        self.refresh_from_state()
+        source = self.controller.selected_s8_source()
+        if source is not None and source.s9_ready:
+            self.status_message.emit(
+                f"Selected S8 source {source.run_id} is packaging-validated."
+            )
+        else:
+            self.status_message.emit(
+                "Selected S8 source failed packaging validation; "
+                "no alternate source was substituted."
+            )
+
+    def _on_source_validation_error(
+        self, exc: BaseException, identity: PackagingSourceValidationIdentity
+    ) -> None:
+        accepted = self.controller.record_selected_packaging_validation_failure(
+            str(exc), expected_identity=identity
+        )
+        if not accepted:
+            return
+        self.refresh_from_state()
+        self.status_message.emit(f"S9 packaging validation failed: {exc}")
+
+    def _on_source_validation_finished(
+        self, identity: PackagingSourceValidationIdentity
+    ) -> None:
+        latest = self.controller.state.active_packaging_validation_identity
+        if (
+            self.controller.state.packaging_validation_running
+            and latest is not None
+            and latest.request_id != identity.request_id
+        ):
+            self._launch_source_validation_worker(latest)
+            return
+        if (
+            self._active_source_validation_identity is not None
+            and identity.request_id == self._active_source_validation_identity.request_id
+        ):
+            self._active_source_validation_identity = None
+        if (
+            not self.controller.state.task_running
+            and not self.discovery_runner.is_running
+            and not self.source_validation_runner.is_running
+        ):
             self.progress.setVisible(False)
             if self.controller.state.run_stage == "Not started":
                 self.stage_label.setText(self.controller.state.run_stage)
@@ -713,7 +840,7 @@ class ResultsPackagingPage(QWidget):
             return
         try:
             settings = self._read_settings_from_widgets()
-            self.controller.update_settings(settings)
+            self.controller.update_settings(settings, validate=False)
         except ResultsPackagingUiError as exc:
             QMessageBox.warning(self, "Invalid settings", str(exc))
             self.status_message.emit(str(exc))
@@ -723,6 +850,8 @@ class ResultsPackagingPage(QWidget):
         self.status_message.emit(
             "S9 settings applied (immutable snapshot taken at run time)."
         )
+        if self.controller.state.active_packaging_validation_identity is not None:
+            self._start_selected_packaging_validation()
 
     def _populate_s8_combo(self) -> None:
         self.s8_combo.blockSignals(True)
@@ -749,6 +878,7 @@ class ResultsPackagingPage(QWidget):
                 f"Historical status={source.historical_status or '—'}; "
                 f"S8 classification={source.s8_classification}; "
                 f"S9-ready={source.s9_ready}; "
+                f"packaging={source.packaging_validation}; "
                 f"bouts={source.n_bouts if source.n_bouts is not None else '—'}; "
                 f"dense={source.n_dense_samples if source.n_dense_samples is not None else '—'}; "
                 f"S7={source.linked_s7_run_id or '—'}; "
@@ -843,18 +973,25 @@ class ResultsPackagingPage(QWidget):
     def _s8_selection_changed(self) -> None:
         if self._syncing_widgets:
             return
-        if not self._guard_idle("change S8 source"):
+        if self._listing_or_science_busy():
+            self.status_message.emit(
+                "Cannot change S8 source while an S9 task is active."
+            )
             self.refresh_from_state()
             return
         run_id = self.s8_combo.currentData()
         try:
             self.controller.select_s8_source(
-                str(run_id) if run_id is not None else None, manual=True
+                str(run_id) if run_id is not None else None,
+                manual=True,
+                validate=False,
             )
         except ResultsPackagingUiError as exc:
             QMessageBox.warning(self, "Cannot select S8", str(exc))
             self.status_message.emit(str(exc))
         self.refresh_from_state()
+        if self.controller.state.active_packaging_validation_identity is not None:
+            self._start_selected_packaging_validation()
 
     def _s9_selection_changed(self) -> None:
         if self._syncing_widgets:
@@ -883,7 +1020,22 @@ class ResultsPackagingPage(QWidget):
         self.status_message.emit("S9 packaging request accepted; launching…")
         try:
             settings = self._read_settings_from_widgets()
-            self.controller.update_settings(settings)
+            # Keep require_prepared_video revalidation on the selected-validation
+            # worker. Execution-boundary validation still runs in the packaging
+            # worker after launch.
+            self.controller.update_settings(settings, validate=False)
+            if (
+                self.controller.state.packaging_validation_running
+                or self.controller.state.active_packaging_validation_identity
+                is not None
+            ):
+                self.progress.setVisible(False)
+                self.refresh_from_state()
+                self.status_message.emit(
+                    "S9 settings changed; validating the selected source before packaging."
+                )
+                self._start_selected_packaging_validation()
+                return
             identity = self.controller.begin_packaging_launch(settings)
         except ResultsPackagingUiError as exc:
             self.progress.setVisible(False)
@@ -1662,10 +1814,11 @@ class ResultsPackagingPage(QWidget):
         packaging_busy = (
             self.controller.state.task_running or self.task_runner.is_running
         )
+        listing_or_science = self._listing_or_science_busy()
         self.session_browse_button.setEnabled(not packaging_busy)
         self.open_session_button.setEnabled(not packaging_busy)
-        self.refresh_button.setEnabled(not busy)
-        self.s8_combo.setEnabled(not busy)
+        self.refresh_button.setEnabled(not listing_or_science and not packaging_busy)
+        self.s8_combo.setEnabled(not listing_or_science)
         self.apply_settings_button.setEnabled(not busy)
         for widget in (
             self.enable_review_check,
@@ -1723,6 +1876,14 @@ class ResultsPackagingPage(QWidget):
             )
             return
         self.continue_next_requested.emit()
+
+    def _listing_or_science_busy(self) -> bool:
+        return (
+            self.task_runner.is_running
+            or self.discovery_runner.is_running
+            or self.controller.state.task_running
+            or self.controller.state.discovery_running
+        )
 
     def _guard_idle(self, action: str) -> bool:
         if self.has_running_task:

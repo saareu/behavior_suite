@@ -7,7 +7,6 @@ downstream eligibility without rewriting ``run_meta.status``.
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -15,6 +14,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from project.operation_validation import (
+    operation_cached_json_mapping,
+    operation_validation_scope,
+)
 from results_packaging.contracts import (
     BEHAVIOR_BOUTS_FILENAME,
     COMPLETED_WITH_WARNINGS,
@@ -97,6 +100,20 @@ def summarize_results_package_project(
     if not root.is_dir():
         raise PublicationError(f"Session root does not exist: {root}")
 
+    with operation_validation_scope():
+        return _summarize_results_package_project(
+            root,
+            eligible_s8_available=eligible_s8_available,
+            no_s8_reason=no_s8_reason,
+        )
+
+
+def _summarize_results_package_project(
+    root: Path,
+    *,
+    eligible_s8_available: bool | None,
+    no_s8_reason: str | None,
+) -> ResultsPackageProjectSummary:
     run_root = root / RESULTS_PACKAGE_DIRNAME
     runs = tuple(sorted(_discover_runs(run_root), key=_run_sort_key, reverse=True))
     if eligible_s8_available is None:
@@ -285,14 +302,9 @@ def _load_json_mapping(path: Path, errors: list[str]) -> dict[str, Any]:
     if not path.is_file():
         errors.append(f"missing {path.name}")
         return {}
-    try:
-        with path.open("r", encoding="utf-8") as stream:
-            payload = json.load(stream)
-    except (OSError, json.JSONDecodeError) as exc:
-        errors.append(f"unreadable {path.name}: {exc}")
-        return {}
-    if not isinstance(payload, dict):
-        errors.append(f"{path.name} is not a JSON object")
+    payload = operation_cached_json_mapping(path)
+    if payload is None:
+        errors.append(f"unreadable {path.name}")
         return {}
     return payload
 

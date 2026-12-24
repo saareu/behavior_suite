@@ -40,10 +40,6 @@ def _eligible_patches(info: dict[str, Any]):
             "results_packaging.eligibility.validate_s8_run_for_downstream",
             side_effect=fake_validate,
         ),
-        patch(
-            "results_packaging.eligibility.is_s8_run_eligible_for_downstream",
-            return_value=True,
-        ),
     )
 
 

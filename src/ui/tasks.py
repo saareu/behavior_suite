@@ -46,6 +46,7 @@ class GuiTaskKind(StrEnum):
     BEHAVIORAL_ARBITRATION_DISCOVERY = "behavioral_arbitration_discovery"
     RESULTS_PACKAGING = "results_packaging"
     RESULTS_PACKAGING_DISCOVERY = "results_packaging_discovery"
+    RESULTS_PACKAGING_SOURCE_VALIDATION = "results_packaging_source_validation"
     RESULTS_CSV_EXPORT = "results_csv_export"
     RESULTS_MEDIA_EXPORT = "results_media_export"
     BEHAVIORAL_REVIEW_DISCOVERY = "behavioral_review_discovery"
