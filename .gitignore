@@ -57,3 +57,5 @@ bsuite_runs/
 !models/SLEAP/**/*.mp4
 *.avi
 *.npz
+# Real lab paths for the legacy import (template: import_paths.example.yaml).
+/docs/general/development/legacy_import/import_paths.local.yaml

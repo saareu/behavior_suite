@@ -1,0 +1,1812 @@
+{
+ "date": "2026-12-27",
+ "frames": "raw video frames, inclusive",
+ "sessions": {
+  "773": {
+   "source_s3_run": "current_lab_two_mouse_headstage_v1__20261025T085027",
+   "raw_minus_prepared": 35800,
+   "segments": [
+    {
+     "segment": 1,
+     "start": 43542,
+     "end": 43545,
+     "type": "point",
+     "note": "noses touch; the green nose may belong to the other mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 2,
+     "start": 43582,
+     "end": 43587,
+     "type": "point",
+     "note": "noses touch; the green nose may belong to the other mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 3,
+     "start": 43604,
+     "end": 43617,
+     "type": "point",
+     "note": "noses touch; the orange nose may belong to the implanted mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 4,
+     "start": 47437,
+     "end": 47442,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 5,
+     "start": 50648,
+     "end": 50651,
+     "type": "partial",
+     "note": "green nose and neck on the other mouse's head",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 6,
+     "start": 50741,
+     "end": 50741,
+     "type": "partial",
+     "note": "nose, neck and spine of the implanted mouse are orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 7,
+     "start": 50762,
+     "end": 50762,
+     "type": "point",
+     "note": "orange nose and neck fall on the implanted mouse's neck; other mouse is under the bedding in front",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 8,
+     "start": 50779,
+     "end": 50789,
+     "type": "point",
+     "note": "orange nose and neck fall on the implanted mouse's neck in 2 frames",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 9,
+     "start": 51084,
+     "end": 51084,
+     "type": "partial",
+     "note": "nose, neck and spine of the implanted mouse are orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 10,
+     "start": 52291,
+     "end": 52350,
+     "type": "partial",
+     "note": "up to 4 points of the implanted mouse are orange",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 52291,
+       "end": 52347
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 52291,
+       "end": 52347
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 52295,
+       "end": 52337
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 52295,
+       "end": 52305
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 52310,
+       "end": 52323
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 52326,
+       "end": 52330
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 52348,
+       "end": 52350
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 52348,
+       "end": 52350
+      }
+     ],
+     "points_moved": {
+      "neck": 57,
+      "nose": 57,
+      "spine_base": 46,
+      "tail_base": 33
+     }
+    },
+    {
+     "segment": 11,
+     "start": 52365,
+     "end": 52395,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange, on and off",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 52365,
+       "end": 52367
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 52365,
+       "end": 52367
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 52370,
+       "end": 52375
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 52370,
+       "end": 52375
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 52383,
+       "end": 52391
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 52383,
+       "end": 52395
+      }
+     ],
+     "points_moved": {
+      "spine_base": 18,
+      "tail_base": 22
+     }
+    },
+    {
+     "segment": 12,
+     "start": 52740,
+     "end": 52740,
+     "type": "point",
+     "note": "orange nose and neck at the headstage base of the implanted mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 13,
+     "start": 56946,
+     "end": 56949,
+     "type": "partial",
+     "note": "nose and neck of the implanted mouse are orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 14,
+     "start": 57215,
+     "end": 57219,
+     "type": "partial",
+     "note": "nose and neck of the implanted mouse are orange, on and off",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 15,
+     "start": 57290,
+     "end": 57290,
+     "type": "partial",
+     "note": "nose and neck of the implanted mouse are orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 16,
+     "start": 57798,
+     "end": 57836,
+     "type": "partial",
+     "note": "neck and rear of the implanted mouse are orange, on and off",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 57798,
+       "end": 57810
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 57798,
+       "end": 57810
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 57798,
+       "end": 57810
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 57812,
+       "end": 57821
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 57812,
+       "end": 57817
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 57812,
+       "end": 57817
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 57823,
+       "end": 57823
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 57825,
+       "end": 57827
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 57836,
+       "end": 57836
+      }
+     ],
+     "points_moved": {
+      "neck": 27,
+      "spine_base": 19,
+      "tail_base": 20
+     }
+    },
+    {
+     "segment": 17,
+     "start": 58128,
+     "end": 58132,
+     "type": "partial",
+     "note": "neck, then rear, of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 18,
+     "start": 61764,
+     "end": 61769,
+     "type": "partial",
+     "note": "green nose and neck on the other mouse's head, on and off",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 19,
+     "start": 64075,
+     "end": 64075,
+     "type": "partial",
+     "note": "nose and neck of the implanted mouse are orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 20,
+     "start": 64132,
+     "end": 64138,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 21,
+     "start": 66122,
+     "end": 66139,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange; headstage 66138-66139, nose and neck at 66139",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 22,
+     "start": 66152,
+     "end": 66152,
+     "type": "point",
+     "note": "orange tail base next to the implanted mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 23,
+     "start": 67091,
+     "end": 67095,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 24,
+     "start": 67309,
+     "end": 67330,
+     "type": "partial",
+     "note": "neck and rear of the implanted mouse are orange, on and off",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 67317,
+       "end": 67318
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 67322,
+       "end": 67326
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 67322,
+       "end": 67326
+      }
+     ],
+     "points_moved": {
+      "neck": 2,
+      "spine_base": 5,
+      "tail_base": 5
+     }
+    },
+    {
+     "segment": 25,
+     "start": 67795,
+     "end": 67825,
+     "type": "partial",
+     "note": "neck and spine of the implanted mouse are orange, on and off",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 67795,
+       "end": 67795
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 67802,
+       "end": 67803
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 67821,
+       "end": 67822
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 67824,
+       "end": 67825
+      }
+     ],
+     "points_moved": {
+      "neck": 7
+     }
+    },
+    {
+     "segment": 26,
+     "start": 67919,
+     "end": 67924,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange, on and off",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 27,
+     "start": 68080,
+     "end": 68082,
+     "type": "partial",
+     "note": "neck and spine of the implanted mouse are orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 28,
+     "start": 68447,
+     "end": 68449,
+     "type": "partial",
+     "note": "green nose and neck on the other mouse's head",
+     "status": "known_uncorrected"
+    }
+   ]
+  },
+  "9172": {
+   "source_s3_run": "current_lab_two_mouse_headstage_v1__20261024T145137",
+   "raw_minus_prepared": 33900,
+   "segments": [
+    {
+     "segment": 1,
+     "start": 47858,
+     "end": 47858,
+     "type": "partial",
+     "note": "neck of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 2,
+     "start": 49380,
+     "end": 49515,
+     "type": "full",
+     "note": "hands in view; implanted mouse orange, other mouse green once visible; your manual swap starts at 49516",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_identities",
+       "start": 49380,
+       "end": 49515
+      }
+     ],
+     "points_moved": {
+      "neck": 134,
+      "nose": 108,
+      "spine_base": 136,
+      "tail_base": 136
+     }
+    },
+    {
+     "segment": 3,
+     "start": 49817,
+     "end": 49906,
+     "type": "full",
+     "note": "hands in view; other mouse green, implanted mouse orange from 49869",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 49817,
+       "end": 49819
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 49817,
+       "end": 49819
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 49818,
+       "end": 49819
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 49818,
+       "end": 49819
+      },
+      {
+       "action": "swap_identities",
+       "start": 49820,
+       "end": 49823
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 49824,
+       "end": 49824
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 49824,
+       "end": 49824
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 49824,
+       "end": 49824
+      },
+      {
+       "action": "swap_identities",
+       "start": 49825,
+       "end": 49825
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 49826,
+       "end": 49828
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 49826,
+       "end": 49828
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 49826,
+       "end": 49827
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 49826,
+       "end": 49826
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 49828,
+       "end": 49828
+      },
+      {
+       "action": "swap_identities",
+       "start": 49829,
+       "end": 49831
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 49832,
+       "end": 49834
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 49832,
+       "end": 49834
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 49832,
+       "end": 49834
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 49832,
+       "end": 49834
+      },
+      {
+       "action": "swap_identities",
+       "start": 49835,
+       "end": 49836
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 49837,
+       "end": 49838
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 49837,
+       "end": 49838
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 49837,
+       "end": 49838
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 49837,
+       "end": 49838
+      },
+      {
+       "action": "swap_identities",
+       "start": 49839,
+       "end": 49906
+      }
+     ],
+     "points_moved": {
+      "neck": 90,
+      "nose": 59,
+      "spine_base": 88,
+      "tail_base": 84
+     },
+     "left_in_place": {
+      "49817-49819,49824,49826-49828,49832-49834,49837-49838": [
+       "headstage"
+      ]
+     },
+     "left_in_place_reason": "headstage points on the experimenter's watch; left for acceptance to clear"
+    },
+    {
+     "segment": 4,
+     "start": 57055,
+     "end": 57133,
+     "type": "full",
+     "note": "implanted mouse orange; its headstage returns to green from 57112, its body only after 57133",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_identities",
+       "start": 57055,
+       "end": 57111
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 57112,
+       "end": 57112
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 57112,
+       "end": 57112
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 57112,
+       "end": 57112
+      },
+      {
+       "action": "swap_identities",
+       "start": 57113,
+       "end": 57113
+      },
+      {
+       "action": "swap_identities",
+       "start": 57115,
+       "end": 57133
+      }
+     ],
+     "points_moved": {
+      "headstage": 57,
+      "neck": 78,
+      "nose": 7,
+      "spine_base": 78,
+      "tail_base": 57
+     },
+     "left_in_place": {
+      "57112": [
+       "headstage"
+      ],
+      "57114": [
+       "neck",
+       "nose",
+       "spine_base",
+       "tail_base"
+      ]
+     },
+     "left_in_place_reason": "headstage correction ends at 57111 as requested; the body is already right at 57114"
+    },
+    {
+     "segment": 5,
+     "start": 61579,
+     "end": 61580,
+     "type": "full",
+     "note": "other mouse is green; implanted mouse is held in the hand",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_identities",
+       "start": 61579,
+       "end": 61580
+      }
+     ],
+     "points_moved": {
+      "neck": 2,
+      "nose": 2,
+      "spine_base": 2,
+      "tail_base": 2
+     }
+    }
+   ]
+  },
+  "9522": {
+   "source_s3_run": "current_lab_two_mouse_headstage_v1__20261020T155023",
+   "raw_minus_prepared": 36120,
+   "segments": [
+    {
+     "segment": 1,
+     "start": 42901,
+     "end": 42952,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange; full swap 42905-42914",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 42901,
+       "end": 42952
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 42901,
+       "end": 42952
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 42906,
+       "end": 42913
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 42906,
+       "end": 42913
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 42942,
+       "end": 42944
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 42943,
+       "end": 42944
+      }
+     ],
+     "points_moved": {
+      "neck": 10,
+      "nose": 11,
+      "spine_base": 52,
+      "tail_base": 52
+     }
+    },
+    {
+     "segment": 2,
+     "start": 44039,
+     "end": 44044,
+     "type": "partial",
+     "note": "rear of the other mouse is green, on and off",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 3,
+     "start": 44172,
+     "end": 44177,
+     "type": "partial",
+     "note": "front of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 4,
+     "start": 45153,
+     "end": 45163,
+     "type": "partial",
+     "note": "front and headstage of the implanted mouse are orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 5,
+     "start": 47476,
+     "end": 47490,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange; green on the other mouse at 47478-47482",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 6,
+     "start": 48232,
+     "end": 48243,
+     "type": "partial",
+     "note": "neck area of the implanted mouse is orange, on and off",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 7,
+     "start": 48854,
+     "end": 48873,
+     "type": "partial",
+     "note": "nose and neck of the implanted mouse are orange",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 48854,
+       "end": 48864
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 48855,
+       "end": 48864
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 48869,
+       "end": 48873
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 48869,
+       "end": 48873
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 48873,
+       "end": 48873
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 48873,
+       "end": 48873
+      }
+     ],
+     "points_moved": {
+      "neck": 15,
+      "nose": 16,
+      "spine_base": 1,
+      "tail_base": 1
+     }
+    },
+    {
+     "segment": 8,
+     "start": 49139,
+     "end": 49178,
+     "type": "partial",
+     "note": "other mouse is mostly green",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 49139,
+       "end": 49144
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 49141,
+       "end": 49145
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 49141,
+       "end": 49144
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 49146,
+       "end": 49164
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 49146,
+       "end": 49164
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 49158,
+       "end": 49161
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 49158,
+       "end": 49160
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 49168,
+       "end": 49168
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 49168,
+       "end": 49168
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 49173,
+       "end": 49177
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 49173,
+       "end": 49178
+      }
+     ],
+     "points_moved": {
+      "neck": 15,
+      "nose": 16,
+      "spine_base": 23,
+      "tail_base": 19
+     }
+    },
+    {
+     "segment": 9,
+     "start": 49715,
+     "end": 49721,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 10,
+     "start": 50389,
+     "end": 50391,
+     "type": "partial",
+     "note": "neck and rear of the implanted mouse are orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 11,
+     "start": 50399,
+     "end": 50403,
+     "type": "partial",
+     "note": "neck and rear of the implanted mouse are orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 12,
+     "start": 50434,
+     "end": 50435,
+     "type": "partial",
+     "note": "green nose and neck on the other mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 13,
+     "start": 50442,
+     "end": 50442,
+     "type": "point",
+     "note": "green nose on the other mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 14,
+     "start": 51021,
+     "end": 51035,
+     "type": "partial",
+     "note": "front, then all, of the implanted mouse is orange; full swap 51034-51035",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 15,
+     "start": 53607,
+     "end": 53608,
+     "type": "partial",
+     "note": "neck area of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 16,
+     "start": 53626,
+     "end": 53627,
+     "type": "partial",
+     "note": "necks and noses exchanged",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 17,
+     "start": 54780,
+     "end": 54782,
+     "type": "point",
+     "note": "hands in view; one orange point on the implanted mouse at 54780-54782",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 18,
+     "start": 58935,
+     "end": 58938,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 19,
+     "start": 59170,
+     "end": 59171,
+     "type": "point",
+     "note": "orange nose on the implanted mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 20,
+     "start": 59177,
+     "end": 59184,
+     "type": "partial",
+     "note": "nose and neck of the implanted mouse are orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 21,
+     "start": 59369,
+     "end": 59473,
+     "type": "full",
+     "note": "body of the implanted mouse is orange, front of the other mouse is green; headstage stays green",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_identities",
+       "start": 59369,
+       "end": 59377
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 59378,
+       "end": 59378
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 59378,
+       "end": 59378
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 59378,
+       "end": 59378
+      },
+      {
+       "action": "swap_identities",
+       "start": 59379,
+       "end": 59464
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 59465,
+       "end": 59465
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 59465,
+       "end": 59465
+      },
+      {
+       "action": "swap_identities",
+       "start": 59466,
+       "end": 59473
+      }
+     ],
+     "points_moved": {
+      "neck": 101,
+      "nose": 81,
+      "spine_base": 104,
+      "tail_base": 101
+     },
+     "left_in_place": {
+      "59378": [
+       "nose"
+      ],
+      "59465": [
+       "neck"
+      ]
+     },
+     "left_in_place_reason": "point already on the right mouse"
+    },
+    {
+     "segment": 22,
+     "start": 60034,
+     "end": 60071,
+     "type": "partial",
+     "note": "green nose on the other mouse, orange neck on the implanted mouse, on and off",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 60034,
+       "end": 60035
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 60041,
+       "end": 60061
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 60042,
+       "end": 60061
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 60067,
+       "end": 60070
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 60070,
+       "end": 60071
+      }
+     ],
+     "points_moved": {
+      "neck": 22,
+      "nose": 27
+     }
+    },
+    {
+     "segment": 23,
+     "start": 60172,
+     "end": 60173,
+     "type": "partial",
+     "note": "green nose and neck on the other mouse, orange body on the implanted mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 24,
+     "start": 60488,
+     "end": 60507,
+     "type": "partial",
+     "note": "mixed; full swap 60493 and 60495, rear of the implanted mouse orange 60496-60507",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 60488,
+       "end": 60495
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 60489,
+       "end": 60495
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 60493,
+       "end": 60494
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 60493,
+       "end": 60493
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 60496,
+       "end": 60507
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 60496,
+       "end": 60507
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 60501,
+       "end": 60502
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 60501,
+       "end": 60502
+      }
+     ],
+     "points_moved": {
+      "neck": 9,
+      "nose": 10,
+      "spine_base": 14,
+      "tail_base": 13
+     }
+    },
+    {
+     "segment": 25,
+     "start": 60844,
+     "end": 60845,
+     "type": "partial",
+     "note": "neck area of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 26,
+     "start": 61180,
+     "end": 61180,
+     "type": "point",
+     "note": "orange neck on the implanted mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 27,
+     "start": 61187,
+     "end": 61189,
+     "type": "full",
+     "note": "body of the implanted mouse is orange",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_identities",
+       "start": 61187,
+       "end": 61189
+      }
+     ],
+     "points_moved": {
+      "neck": 3,
+      "nose": 1,
+      "spine_base": 3,
+      "tail_base": 3
+     }
+    },
+    {
+     "segment": 28,
+     "start": 61368,
+     "end": 61371,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 29,
+     "start": 61628,
+     "end": 61629,
+     "type": "point",
+     "note": "orange neck on the implanted mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 30,
+     "start": 61685,
+     "end": 61712,
+     "type": "full",
+     "note": "body of the implanted mouse is orange, front of the other mouse is green",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 61685,
+       "end": 61685
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 61685,
+       "end": 61685
+      },
+      {
+       "action": "swap_identities",
+       "start": 61686,
+       "end": 61712
+      }
+     ],
+     "points_moved": {
+      "neck": 26,
+      "nose": 26,
+      "spine_base": 28,
+      "tail_base": 28
+     },
+     "left_in_place": {
+      "61685": [
+       "neck"
+      ]
+     },
+     "left_in_place_reason": "point already on the right mouse"
+    },
+    {
+     "segment": 31,
+     "start": 61724,
+     "end": 61727,
+     "type": "point",
+     "note": "orange neck on the implanted mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 32,
+     "start": 62319,
+     "end": 62323,
+     "type": "partial",
+     "note": "green nose and neck on the other mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 33,
+     "start": 62636,
+     "end": 62637,
+     "type": "point",
+     "note": "orange neck on the implanted mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 34,
+     "start": 62656,
+     "end": 62656,
+     "type": "point",
+     "note": "orange neck on the implanted mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 35,
+     "start": 62825,
+     "end": 62826,
+     "type": "point",
+     "note": "orange neck on the implanted mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 36,
+     "start": 63040,
+     "end": 63044,
+     "type": "partial",
+     "note": "green front, then rear, on the other mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 37,
+     "start": 63649,
+     "end": 63650,
+     "type": "partial",
+     "note": "green nose on the other mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 38,
+     "start": 63660,
+     "end": 63663,
+     "type": "partial",
+     "note": "green nose on the other mouse; front and headstage of the implanted mouse orange at 63660",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 39,
+     "start": 64089,
+     "end": 64094,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 40,
+     "start": 64165,
+     "end": 64168,
+     "type": "partial",
+     "note": "green nose and neck on the other mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 41,
+     "start": 71180,
+     "end": 71191,
+     "type": "partial",
+     "note": "green nose and neck on the other mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 42,
+     "start": 71198,
+     "end": 71202,
+     "type": "partial",
+     "note": "body of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 43,
+     "start": 71341,
+     "end": 71344,
+     "type": "partial",
+     "note": "neck area of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 44,
+     "start": 71484,
+     "end": 71493,
+     "type": "unclear",
+     "note": "mice overlap; front points change hands, full swap at 71493",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 45,
+     "start": 71609,
+     "end": 71628,
+     "type": "full",
+     "note": "body of the implanted mouse is orange, front of the other mouse is green at the start and end",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 71609,
+       "end": 71609
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 71609,
+       "end": 71609
+      },
+      {
+       "action": "swap_identities",
+       "start": 71610,
+       "end": 71610
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 71611,
+       "end": 71611
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 71611,
+       "end": 71611
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 71611,
+       "end": 71611
+      },
+      {
+       "action": "swap_identities",
+       "start": 71612,
+       "end": 71626
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 71627,
+       "end": 71628
+      }
+     ],
+     "points_moved": {
+      "neck": 17,
+      "nose": 16,
+      "spine_base": 17,
+      "tail_base": 17
+     },
+     "left_in_place": {
+      "71609": [
+       "neck"
+      ],
+      "71611": [
+       "nose"
+      ],
+      "71627-71628": [
+       "neck",
+       "spine_base",
+       "tail_base"
+      ]
+     },
+     "left_in_place_reason": "points already on the right mouse"
+    },
+    {
+     "segment": 46,
+     "start": 71637,
+     "end": 71641,
+     "type": "unclear",
+     "note": "mice overlap; green nose and neck appear to be on the other mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 47,
+     "start": 71666,
+     "end": 71668,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 48,
+     "start": 71737,
+     "end": 71737,
+     "type": "unclear",
+     "note": "orange neck and headstage; mice overlap",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 49,
+     "start": 71811,
+     "end": 71951,
+     "type": "unclear",
+     "note": "mice overlap; headstage is orange, bodies look correct",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "headstage",
+       "start": 71811,
+       "end": 71821
+      },
+      {
+       "action": "swap_node",
+       "node": "headstage",
+       "start": 71823,
+       "end": 71826
+      },
+      {
+       "action": "swap_node",
+       "node": "headstage",
+       "start": 71829,
+       "end": 71830
+      },
+      {
+       "action": "swap_node",
+       "node": "headstage",
+       "start": 71833,
+       "end": 71834
+      },
+      {
+       "action": "swap_node",
+       "node": "headstage",
+       "start": 71836,
+       "end": 71853
+      },
+      {
+       "action": "swap_node",
+       "node": "headstage",
+       "start": 71855,
+       "end": 71875
+      },
+      {
+       "action": "swap_node",
+       "node": "headstage",
+       "start": 71877,
+       "end": 71877
+      },
+      {
+       "action": "swap_node",
+       "node": "headstage",
+       "start": 71880,
+       "end": 71892
+      },
+      {
+       "action": "swap_node",
+       "node": "headstage",
+       "start": 71894,
+       "end": 71897
+      },
+      {
+       "action": "swap_node",
+       "node": "headstage",
+       "start": 71899,
+       "end": 71904
+      },
+      {
+       "action": "swap_node",
+       "node": "headstage",
+       "start": 71907,
+       "end": 71908
+      },
+      {
+       "action": "swap_node",
+       "node": "headstage",
+       "start": 71913,
+       "end": 71913
+      },
+      {
+       "action": "swap_node",
+       "node": "headstage",
+       "start": 71916,
+       "end": 71951
+      }
+     ],
+     "points_moved": {
+      "headstage": 121
+     }
+    },
+    {
+     "segment": 50,
+     "start": 72029,
+     "end": 72030,
+     "type": "full",
+     "note": "body of the implanted mouse is orange",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_identities",
+       "start": 72029,
+       "end": 72030
+      }
+     ],
+     "points_moved": {
+      "neck": 2,
+      "spine_base": 2
+     }
+    },
+    {
+     "segment": 51,
+     "start": 72103,
+     "end": 72176,
+     "type": "partial",
+     "note": "rear points exchanged on and off; full swap about 72159-72168",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 72103,
+       "end": 72110
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 72103,
+       "end": 72110
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 72115,
+       "end": 72116
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 72115,
+       "end": 72116
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 72124,
+       "end": 72131
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 72124,
+       "end": 72131
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 72135,
+       "end": 72139
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 72135,
+       "end": 72137
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 72139,
+       "end": 72139
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 72142,
+       "end": 72144
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 72142,
+       "end": 72144
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 72150,
+       "end": 72155
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 72150,
+       "end": 72155
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 72154,
+       "end": 72154
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 72154,
+       "end": 72154
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 72159,
+       "end": 72170
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 72159,
+       "end": 72165
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 72167,
+       "end": 72169
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 72167,
+       "end": 72176
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 72167,
+       "end": 72173
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 72175,
+       "end": 72176
+      }
+     ],
+     "points_moved": {
+      "neck": 13,
+      "nose": 11,
+      "spine_base": 42,
+      "tail_base": 40
+     }
+    },
+    {
+     "segment": 52,
+     "start": 72396,
+     "end": 72396,
+     "type": "partial",
+     "note": "necks and noses exchanged",
+     "status": "known_uncorrected"
+    }
+   ]
+  }
+ }
+}

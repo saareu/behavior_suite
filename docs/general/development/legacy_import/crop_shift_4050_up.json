@@ -1,0 +1,30 @@
+{
+  "session": "4050_up",
+  "prepared_video_sha256": "0b7d4b6b3bb3fec5f23683eff816e218eeee6eb806a3527d6795de3478588048",
+  "historical_metadata_commit": "a650819",
+  "historical_to_disk_prepared_3x3": [
+    [
+      0.9957749284914339,
+      -0.000369810572353372,
+      2.283710186014959
+    ],
+    [
+      0.00039977543216554765,
+      0.9990433342336577,
+      1.9318874884929589
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "held_out_median_residual_px": 0.271,
+  "held_out_p95_residual_px": 0.882,
+  "max_regional_bias_px": 0.03,
+  "max_frame_corner_px": 0.198,
+  "held_out_matches": 29675,
+  "frames_measured": 24,
+  "method": "SIFT matches between raw frames warped with the historical homography and the same frames of the prepared video on disk; affine fit on 12 frames, residuals on 12 other frames; the stored matrix uses all 24.",
+  "measured_at": "2026-12-24"
+}
