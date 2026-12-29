@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import pytest
 from PySide6.QtWidgets import QApplication
+from tests._session_paths import network_path_rewriter
 from tests.results_packaging._fixtures import build_packaging_session
 from tests.ui._responsiveness_support import Gate, wait_until
 from tests.ui.test_increment_b_s9_discovery import _clone_s8_run, _eligible_patches
@@ -49,15 +50,8 @@ def _rewrite_session_paths(session: Path, source: Path) -> None:
         (str(source).replace("\\", "\\\\"), str(session).replace("\\", "\\\\")),
         (str(source).replace("\\", "/"), str(session).replace("\\", "/")),
         (str(source), str(session)),
-        (
-            r"\\192.114.21.31\Engelhard-Lab-Nas\Others\Saar\bsuite\test_cases\E_full_session_integration",
-            str(session),
-        ),
-        (
-            r"\\\\192.114.21.31\\Engelhard-Lab-Nas\\Others\\Saar\\bsuite\\test_cases\\E_full_session_integration",
-            str(session).replace("\\", "\\\\"),
-        ),
     ]
+    rewrite_network_paths = network_path_rewriter(session, source)
     for path in session.rglob("*"):
         if not path.is_file() or path.suffix.lower() not in _TEXT_SUFFIXES:
             continue
@@ -68,6 +62,7 @@ def _rewrite_session_paths(session: Path, source: Path) -> None:
         updated = text
         for old, new in replacements:
             updated = updated.replace(old, new)
+        updated = rewrite_network_paths(updated)
         if updated != text:
             path.write_text(updated, encoding="utf-8")
 

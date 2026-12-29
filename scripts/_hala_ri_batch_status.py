@@ -12,6 +12,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from behavioral_arbitration.run_discovery import find_latest_eligible_s8_run
 from behavioral_inference.run_discovery import (
     find_latest_eligible_s6_for_s7,
@@ -26,11 +28,12 @@ from results_packaging.run_discovery import (
     summarize_results_package_project,
 )
 
-DEFAULT_PARENT = Path(
-    r"\\192.114.21.31\Engelhard-Lab-Nas\Miniscope\Miniscope\Hala\Resident Intruder SLEAP"
-)
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUT = REPO_ROOT / "tmp_hala_ri_batch" / "INVENTORY_REPORT.json"
+# Real lab paths; git-ignored, see import_paths.example.yaml in the same folder.
+LOCAL_PATHS = (
+    REPO_ROOT / "docs" / "general" / "development" / "legacy_import" / "import_paths.local.yaml"
+)
 
 Action = str  # skip_done | export_legacy_csv | resume_from_sN | blocked
 
@@ -53,6 +56,19 @@ class SessionStatus:
     s9_classifications: tuple[str, ...]
     export_job_count: int
     extras: dict[str, Any]
+
+
+def default_parent(paths_file: Path = LOCAL_PATHS) -> Path:
+    """Return the sessions folder named ``default_output_root`` in the local paths file."""
+
+    hint = "Pass --parent, or set default_output_root there (see import_paths.example.yaml)."
+    if not paths_file.is_file():
+        raise SystemExit(f"Local paths file not found: {paths_file}. {hint}")
+    payload = yaml.safe_load(paths_file.read_text(encoding="utf-8"))
+    value = payload.get("default_output_root") if isinstance(payload, dict) else None
+    if not value or not Path(str(value)).is_absolute():
+        raise SystemExit(f"No absolute default_output_root in {paths_file}. {hint}")
+    return Path(str(value))
 
 
 def _list_legacy_csv_paths(session_root: Path) -> list[Path]:
@@ -249,8 +265,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--parent",
         type=Path,
-        default=DEFAULT_PARENT,
-        help="Parent folder containing session directories",
+        default=None,
+        help="Parent folder containing session directories (default: local paths file)",
     )
     parser.add_argument(
         "--session-root",
@@ -276,7 +292,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.session_root:
         sessions = [Path(p).expanduser().resolve() for p in args.session_root]
     else:
-        sessions = _discover_sessions(Path(args.parent))
+        args.parent = args.parent or default_parent()
+        sessions = _discover_sessions(args.parent)
 
     results: list[SessionStatus] = []
     for session in sessions:
