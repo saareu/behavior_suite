@@ -1,0 +1,2 @@
+old_session,mouse,raw_frames,raw_size_bytes,raw_mtime_unix,trim_start,trim_end,meta_source,sync_source,pose,tracking,blobs,manual_labels,raw_match,raw_video,nidaq_mat,action
+9172_up,9172,73420,3080786944,1730807502.0,34038,,on_disk,on_disk,yes,yes,yes,no,size+mtime+nidaq_len,<RAW_VIDEO>,<NIDAQ_MAT>,import

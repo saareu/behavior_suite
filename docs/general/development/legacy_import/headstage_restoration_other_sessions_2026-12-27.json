@@ -1,0 +1,596 @@
+{
+ "date": "2026-12-27",
+ "frames": "raw video frames, inclusive",
+ "method": "Every headstage point that acceptance cleared was viewed in the video. A point counts as real only if it lies on the headstage's own light on the implanted mouse. Brightness at the point, distance to the implanted mouse's neck and movement between frames were measured to find doubtful cases. Points on the watch, on bedding, on reflections, on other bright spots of the headstage, beside the light or not clearly separable stay cleared.",
+ "sessions": {
+  "507": {
+   "source_s3_run": "current_lab_two_mouse_headstage_v1__20261023T225014",
+   "raw_minus_prepared": 35900,
+   "segments": [],
+   "previous_s3_run": "current_lab_two_mouse_headstage_v1__20261224T200312",
+   "restored_headstage": [
+    [
+     36398,
+     36523
+    ],
+    [
+     36793,
+     36931
+    ],
+    [
+     66622,
+     66630
+    ],
+    [
+     66632,
+     66701
+    ],
+    [
+     66751,
+     66780
+    ],
+    [
+     67652,
+     67652
+    ]
+   ],
+   "not_restored": {
+    "point is beside the light": [
+     [
+      36524,
+      36524
+     ],
+     [
+      36932,
+      36932
+     ],
+     [
+      66781,
+      66781
+     ]
+    ]
+   }
+  },
+  "606": {
+   "source_s3_run": "current_lab_two_mouse_headstage_v1__20261021T230418",
+   "raw_minus_prepared": 35720,
+   "segments": [],
+   "previous_s3_run": "current_lab_two_mouse_headstage_v1__20261224T201102",
+   "restored_headstage": [
+    [
+     43627,
+     43629
+    ],
+    [
+     43638,
+     43639
+    ],
+    [
+     43641,
+     43641
+    ],
+    [
+     43644,
+     43652
+    ],
+    [
+     43991,
+     44026
+    ],
+    [
+     47069,
+     47069
+    ]
+   ],
+   "not_restored": {
+    "another bright spot on the headstage, not its light": [
+     [
+      43630,
+      43637
+     ],
+     [
+      43640,
+      43640
+     ],
+     [
+      43642,
+      43643
+     ],
+     [
+      44028,
+      44031
+     ],
+     [
+      45947,
+      45948
+     ]
+    ],
+    "point is beside the light": [
+     [
+      44027,
+      44027
+     ]
+    ]
+   }
+  },
+  "4102": {
+   "source_s3_run": "current_lab_two_mouse_headstage_v1__20261024T100939",
+   "raw_minus_prepared": 34500,
+   "segments": [],
+   "previous_s3_run": "current_lab_two_mouse_headstage_v1__20261224T195336",
+   "restored_headstage": [
+    [
+     48933,
+     48938
+    ]
+   ],
+   "not_restored": {
+    "point is beside the light": [
+     [
+      45205,
+      45205
+     ],
+     [
+      48939,
+      48939
+     ]
+    ]
+   }
+  },
+  "773": {
+   "source_s3_run": "current_lab_two_mouse_headstage_v1__20261025T085027",
+   "raw_minus_prepared": 35800,
+   "segments": [
+    {
+     "segment": 1,
+     "start": 43542,
+     "end": 43545,
+     "type": "point",
+     "note": "noses touch; the green nose may belong to the other mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 2,
+     "start": 43582,
+     "end": 43587,
+     "type": "point",
+     "note": "noses touch; the green nose may belong to the other mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 3,
+     "start": 43604,
+     "end": 43617,
+     "type": "point",
+     "note": "noses touch; the orange nose may belong to the implanted mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 4,
+     "start": 47437,
+     "end": 47442,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 5,
+     "start": 50648,
+     "end": 50651,
+     "type": "partial",
+     "note": "green nose and neck on the other mouse's head",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 6,
+     "start": 50741,
+     "end": 50741,
+     "type": "partial",
+     "note": "nose, neck and spine of the implanted mouse are orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 7,
+     "start": 50762,
+     "end": 50762,
+     "type": "point",
+     "note": "orange nose and neck fall on the implanted mouse's neck; other mouse is under the bedding in front",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 8,
+     "start": 50779,
+     "end": 50789,
+     "type": "point",
+     "note": "orange nose and neck fall on the implanted mouse's neck in 2 frames",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 9,
+     "start": 51084,
+     "end": 51084,
+     "type": "partial",
+     "note": "nose, neck and spine of the implanted mouse are orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 10,
+     "start": 52291,
+     "end": 52350,
+     "type": "partial",
+     "note": "up to 4 points of the implanted mouse are orange",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 52291,
+       "end": 52347
+      },
+      {
+       "action": "swap_node",
+       "node": "nose",
+       "start": 52291,
+       "end": 52347
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 52295,
+       "end": 52337
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 52295,
+       "end": 52305
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 52310,
+       "end": 52323
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 52326,
+       "end": 52330
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 52348,
+       "end": 52350
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 52348,
+       "end": 52350
+      }
+     ],
+     "points_moved": {
+      "neck": 57,
+      "nose": 57,
+      "spine_base": 46,
+      "tail_base": 33
+     }
+    },
+    {
+     "segment": 11,
+     "start": 52365,
+     "end": 52395,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange, on and off",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 52365,
+       "end": 52367
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 52365,
+       "end": 52367
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 52370,
+       "end": 52375
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 52370,
+       "end": 52375
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 52383,
+       "end": 52391
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 52383,
+       "end": 52395
+      }
+     ],
+     "points_moved": {
+      "spine_base": 18,
+      "tail_base": 22
+     }
+    },
+    {
+     "segment": 12,
+     "start": 52740,
+     "end": 52740,
+     "type": "point",
+     "note": "orange nose and neck at the headstage base of the implanted mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 13,
+     "start": 56946,
+     "end": 56949,
+     "type": "partial",
+     "note": "nose and neck of the implanted mouse are orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 14,
+     "start": 57215,
+     "end": 57219,
+     "type": "partial",
+     "note": "nose and neck of the implanted mouse are orange, on and off",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 15,
+     "start": 57290,
+     "end": 57290,
+     "type": "partial",
+     "note": "nose and neck of the implanted mouse are orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 16,
+     "start": 57798,
+     "end": 57836,
+     "type": "partial",
+     "note": "neck and rear of the implanted mouse are orange, on and off",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 57798,
+       "end": 57810
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 57798,
+       "end": 57810
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 57798,
+       "end": 57810
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 57812,
+       "end": 57821
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 57812,
+       "end": 57817
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 57812,
+       "end": 57817
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 57823,
+       "end": 57823
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 57825,
+       "end": 57827
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 57836,
+       "end": 57836
+      }
+     ],
+     "points_moved": {
+      "neck": 27,
+      "spine_base": 19,
+      "tail_base": 20
+     }
+    },
+    {
+     "segment": 17,
+     "start": 58128,
+     "end": 58132,
+     "type": "partial",
+     "note": "neck, then rear, of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 18,
+     "start": 61764,
+     "end": 61769,
+     "type": "partial",
+     "note": "green nose and neck on the other mouse's head, on and off",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 19,
+     "start": 64075,
+     "end": 64075,
+     "type": "partial",
+     "note": "nose and neck of the implanted mouse are orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 20,
+     "start": 64132,
+     "end": 64138,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 21,
+     "start": 66122,
+     "end": 66139,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange; headstage 66138-66139, nose and neck at 66139",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 22,
+     "start": 66152,
+     "end": 66152,
+     "type": "point",
+     "note": "orange tail base next to the implanted mouse",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 23,
+     "start": 67091,
+     "end": 67095,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 24,
+     "start": 67309,
+     "end": 67330,
+     "type": "partial",
+     "note": "neck and rear of the implanted mouse are orange, on and off",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 67317,
+       "end": 67318
+      },
+      {
+       "action": "swap_node",
+       "node": "spine_base",
+       "start": 67322,
+       "end": 67326
+      },
+      {
+       "action": "swap_node",
+       "node": "tail_base",
+       "start": 67322,
+       "end": 67326
+      }
+     ],
+     "points_moved": {
+      "neck": 2,
+      "spine_base": 5,
+      "tail_base": 5
+     }
+    },
+    {
+     "segment": 25,
+     "start": 67795,
+     "end": 67825,
+     "type": "partial",
+     "note": "neck and spine of the implanted mouse are orange, on and off",
+     "status": "corrected",
+     "edits": [
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 67795,
+       "end": 67795
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 67802,
+       "end": 67803
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 67821,
+       "end": 67822
+      },
+      {
+       "action": "swap_node",
+       "node": "neck",
+       "start": 67824,
+       "end": 67825
+      }
+     ],
+     "points_moved": {
+      "neck": 7
+     }
+    },
+    {
+     "segment": 26,
+     "start": 67919,
+     "end": 67924,
+     "type": "partial",
+     "note": "rear of the implanted mouse is orange, on and off",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 27,
+     "start": 68080,
+     "end": 68082,
+     "type": "partial",
+     "note": "neck and spine of the implanted mouse are orange",
+     "status": "known_uncorrected"
+    },
+    {
+     "segment": 28,
+     "start": 68447,
+     "end": 68449,
+     "type": "partial",
+     "note": "green nose and neck on the other mouse's head",
+     "status": "known_uncorrected"
+    }
+   ],
+   "previous_s3_run": "current_lab_two_mouse_headstage_v1__20261227T155508",
+   "restored_headstage": [
+    [
+     62860,
+     62860
+    ],
+    [
+     66138,
+     66139
+    ]
+   ],
+   "not_restored": {}
+  }
+ }
+}

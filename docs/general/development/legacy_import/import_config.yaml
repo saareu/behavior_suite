@@ -1,0 +1,21 @@
+# Settings for scripts/import_legacy_sessions.py.
+# Lab paths are not stored here: the script reads them from import_paths.local.yaml
+# (git-ignored; see import_paths.example.yaml).
+legacy_iteration: v5
+csv_dirname: csv_v2
+# Final CSV is <mouse>.csv. Mouse 4050 has two recordings; 4050.csv is 4050_final_up,
+# as in the earlier 4050.csv export (first frame 37020).
+csv_names:
+  4050_up: 4050_up
+nidaq_variable: frame_times_up
+nidaq_units: seconds
+# Owner decision recorded in BRIEF.md: legacy tracking is valid and approved.
+approver: Saar
+approval_date: '2026-12-23'
+# Commit holding S1 sidecars that are missing on disk (4050_up).
+git_history_commit: a650819
+# Mice that already have an app session; never imported into the default root.
+existing_mice: ['9172', '9522']
+# Measured shift between historical metadata and the prepared video on disk.
+crop_shift_files:
+  4050_up: crop_shift_4050_up.json

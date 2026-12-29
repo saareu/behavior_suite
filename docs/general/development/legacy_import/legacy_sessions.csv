@@ -1,0 +1,15 @@
+old_session,mouse,raw_frames,raw_size_bytes,raw_mtime_unix,trim_start,trim_end,meta_source,sync_source,pose,tracking,blobs,manual_labels,raw_match,raw_video,nidaq_mat,action
+1963_up,1963,84611,3550178304,1719478516.0,46036,,on_disk,on_disk,yes,yes,yes,no,size+mtime+nidaq_len,<RAW_VIDEO>,<NIDAQ_MAT>,import
+4050_final_up,4050,72171,3028291584,1751789509.0,37020,,on_disk,on_disk,yes,yes,yes,no,size+mtime+nidaq_len,<RAW_VIDEO>,<NIDAQ_MAT>,import
+4050_up,4050,75716,3176830464,1751361762.0,38262,,git_history_a650819,git_history_a650819,yes,yes,yes,yes,size+mtime+nidaq_len,<RAW_VIDEO>,<NIDAQ_MAT>,import
+9075_up,9075,75567,3170558464,1724923164.0,38403,,on_disk,on_disk,yes,yes,yes,no,size+mtime+nidaq_len,<RAW_VIDEO>,<NIDAQ_MAT>,import
+9141_up,9141,65991,2768905216,1724921926.0,26224,,on_disk,on_disk,yes,yes,yes,no,size+mtime+nidaq_len,<RAW_VIDEO>,<NIDAQ_MAT>,import
+9258_up,9258,72622,3047172096,1730291086.0,36383,,on_disk,on_disk,yes,yes,yes,no,size+mtime+nidaq_len,<RAW_VIDEO>,<NIDAQ_MAT>,import
+9259_up,9259,74550,3127903232,1730709298.0,37830,,on_disk,on_disk,yes,yes,yes,no,size+mtime+nidaq_len,<RAW_VIDEO>,<NIDAQ_MAT>,import
+9260_up,9260,72042,3022968320,1730288845.0,33664,,on_disk,on_disk,yes,yes,yes,no,size+mtime+nidaq_len,<RAW_VIDEO>,<NIDAQ_MAT>,import
+9721_up,9721,80135,3362310656,1743419155.0,41249,,on_disk,lfs_pointer,yes,yes,yes,yes,size+mtime+nidaq_len,<RAW_VIDEO>,<NIDAQ_MAT>,import
+9722_up,9722,76120,11880922600,1769437975.6976092,37511,,on_disk,lfs_pointer,yes,yes,yes,yes,size+nidaq_len,<RAW_VIDEO>,<NIDAQ_MAT>,import
+9846_up,9846,74719,3135078912,1747302819.0,36287,,on_disk,lfs_pointer,yes,yes,yes,yes,size+mtime+nidaq_len,<RAW_VIDEO>,<NIDAQ_MAT>,import
+9848_up,9848,72179,3028467712,1747304390.0,35234,,on_disk,lfs_pointer,yes,yes,yes,no,size+mtime+nidaq_len,<RAW_VIDEO>,<NIDAQ_MAT>,import
+9852_up,9852,77668,3258926080,1746606614.0,36080,,on_disk,lfs_pointer,no,no,no,no,size+mtime+nidaq_len,<RAW_VIDEO>,<NIDAQ_MAT>,full_pipeline_from_raw
+9865_up,9865,76962,3229164544,1747299841.0,34332,,on_disk,lfs_pointer,yes,yes,yes,no,size+mtime+nidaq_len,<RAW_VIDEO>,<NIDAQ_MAT>,import

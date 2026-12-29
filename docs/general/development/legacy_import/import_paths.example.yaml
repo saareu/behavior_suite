@@ -1,0 +1,9 @@
+# Copy to import_paths.local.yaml (git-ignored) in this folder and fill in absolute paths.
+# Everything under legacy_repo and every raw_video / nidaq_mat is a read-only source.
+legacy_repo: '<LEGACY_REPO>'
+default_output_root: '<SESSIONS_ROOT>'
+# One entry per old_session in legacy_sessions.csv and acceptance_9172.csv.
+sessions:
+  1963_up:
+    raw_video: '<RAW_VIDEO>'
+    nidaq_mat: '<NIDAQ_MAT>'

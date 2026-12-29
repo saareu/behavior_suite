@@ -28,11 +28,13 @@ DEFAULT_REPORT_DIR = REPO_ROOT / "tmp_hala_ri_batch" / "exports"
 
 def _dense_continuity(csv_path: Path) -> dict[str, Any]:
     df = pd.read_csv(csv_path)
-    dense = df["dense_frame_idx"].astype(int)
+    # legacy_framewise_v2 keeps prepared frames without dense coverage as blank rows.
+    dense = df["dense_frame_idx"].dropna().astype(int)
     expected = set(range(int(dense.min()), int(dense.max()) + 1))
     actual = set(dense.tolist())
     return {
         "n_rows": int(len(df)),
+        "n_blank_dense": int(df["dense_frame_idx"].isna().sum()),
         "dense_min": int(dense.min()),
         "dense_max": int(dense.max()),
         "n_unique_dense": int(dense.nunique()),
