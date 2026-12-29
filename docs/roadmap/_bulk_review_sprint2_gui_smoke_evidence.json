@@ -6,7 +6,7 @@
     "genuine_eligibility": false,
     "synthetic_eligibility_patch": true,
     "disclosure": "_controller_with_package forces currently_eligible=True for mini fixtures; scientific artifacts are not rewritten.",
-    "session_root": "C:\\Users\\SHAVIV~1\\AppData\\Local\\Temp\\bulk_s2_smoke_bir6eayu\\session"
+    "session_root": "<TEMP>\\bulk_s2_smoke_bir6eayu\\session"
   },
   "steps": [
     "open_s10_page",
