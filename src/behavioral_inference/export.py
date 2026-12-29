@@ -599,16 +599,9 @@ def feature_spec_sha256_for_bundle(bundle_dir: Path | str | None) -> str | None:
     path = Path(bundle_dir) / "feature_spec.json"
     if not path.is_file():
         return None
-    import hashlib
+    from project.file_digest import sha256_file
 
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        while True:
-            chunk = stream.read(1024 * 1024)
-            if not chunk:
-                break
-            digest.update(chunk)
-    return digest.hexdigest()
+    return sha256_file(path)
 
 
 def collect_feature_spec_digests(result: BehavioralInferenceResult) -> dict[str, str]:

@@ -150,7 +150,14 @@ def load_final_pose_table(path: Path | str) -> pd.DataFrame:
                 f"Could not read final_pose.parquet: {file_path}: {exc}"
             ) from exc
 
-    frame = scoped_read_parquet(file_path, _read)
+    try:
+        frame = scoped_read_parquet(file_path, _read)
+    except PoseFinalizationError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — surface as S4 error
+        raise PoseFinalizationError(
+            f"Could not read final_pose.parquet: {file_path}: {exc}"
+        ) from exc
     missing = [name for name in FINAL_POSE_COLUMNS if name not in frame.columns]
     if missing:
         raise PoseFinalizationError(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -222,7 +223,9 @@ def load_model_bundle(
         ) from exc
 
     try:
-        estimator = joblib.load(model_path)
+        estimator = _load_estimator_from_verified_bytes(bundle, model_path, joblib)
+    except ModelLoadError:
+        raise
     except Exception as exc:  # noqa: BLE001 — surface serialization failures clearly
         raise ModelLoadError(
             f"{bundle.detector_name}: failed to deserialize {model_path}: "
@@ -263,6 +266,45 @@ def load_model_bundle(
         n_features_in=n_features_in,
         library_versions=versions,
     )
+
+
+def _load_estimator_from_verified_bytes(
+    bundle: ModelBundleInfo,
+    model_path: Path,
+    joblib_module: Any,
+) -> Any:
+    """Deserialize ``model.joblib`` from the bytes that established its identity.
+
+    ``joblib.load`` defaults to ``mmap_mode=None``, so the current loader does
+    not memory-map the live artifact. Authoritative inference still consumes an
+    immutable snapshot: hashing one path version and later opening a replacement
+    is not allowed. Snapshot bytes are deserialized from memory, which also
+    keeps any future mmap off the live registry path.
+    """
+
+    from project.operation_validation import AuthoritativeEvidenceScope
+    from project.validation_policy import (
+        authoritative_validation_active,
+        current_authoritative_scope,
+    )
+
+    if not authoritative_validation_active():
+        return joblib_module.load(model_path)
+
+    scope = current_authoritative_scope()
+    if not isinstance(scope, AuthoritativeEvidenceScope):
+        raise ModelLoadError(
+            f"{bundle.detector_name}: authoritative model load requires an "
+            "evidence scope"
+        )
+    snapshot = scope.consume_snapshot(model_path)
+    recorded = bundle.model_sha256
+    if recorded is not None and snapshot.digest.lower() != recorded.lower():
+        raise ModelLoadError(
+            f"{bundle.detector_name}: consumed model.joblib digest "
+            f"{snapshot.digest} does not match recorded identity {recorded}"
+        )
+    return joblib_module.load(io.BytesIO(snapshot.read_bytes()))
 
 
 def load_models(

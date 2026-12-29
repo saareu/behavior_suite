@@ -323,7 +323,7 @@ def test_cancel_before_run_creation(
         (10, "between_or_during_detectors"),
         (14, "after_detectors_before_tables"),
         (16, "after_qc_or_revalidation"),
-        (18, "final_publication_gate"),
+        (17, "final_publication_gate"),
     ],
 )
 def test_cancel_at_safe_checkpoints(

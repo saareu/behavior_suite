@@ -3,12 +3,14 @@
 **Status:** Increment B, including B.1–B.4, accepted and integrated.  
 **Date:** 2026-12-24  
 **Baseline:** `e1c79554fa696124e17f51099b6913b6c8553a0b`  
-**Sprint 5:** not complete. Increment C is not started.  
+**Sprint 5:** not complete. Increment C.0 is accepted. Increment C.1 is
+accepted and integrated. Increment C.5 is planned and not started.  
 **Related:** [`product_quality_sprint_5_discovery_and_ui_consistency.md`](product_quality_sprint_5_discovery_and_ui_consistency.md),
 [`active_development_priority.md`](active_development_priority.md).
 
 This note records the implemented Increment B architecture. It does not
-authorize Increment C, Sprint 5 completion, or S10 Bulk Review MVP completion.
+authorize Increment C.5, Sprint 5 completion, or S10 Bulk Review MVP
+completion.
 
 ---
 
@@ -146,22 +148,28 @@ integration.
 
 ---
 
-## Remaining system-wide exposure requiring Increment C
+## Remaining system-wide exposure after Increment B
 
-Increment C remains inline discovery-error consistency. Increment B did not
-replace S9 modal discovery/packaging error dialogs with inline errors.
+Increment B did not replace S9 modal discovery/packaging error dialogs with
+inline errors. Under the accepted revised sequence, inline discovery-error
+consistency belongs to Increment D.
 
 Also still outstanding after Increment B:
 
-- S10 Refresh draft/WriterLock semantics (Sprint 5 Decision 10).
-- Shared status-strip / remaining UI consistency (Increment D).
+- S9 exports, S10, Overlay and PI authorization (Increment C.2).
+- S6 execution and digest freshness (Increment C.3).
+- Cross-session identity and legacy compatibility (Increment C.4).
+- Scientific output-integrity audit (Increment C.5), planned and not started.
+- Shared status and error presentation (Increment D).
 - Responsive layout, including S10 Bulk minimum-height (Increment E).
 - Remaining Sprint 5 verification and acceptance (Increment F).
+- S10 Refresh draft/WriterLock semantics (Sprint 5 Decision 10).
 - Known Windows/Qt native teardown aborts. Aborting runs are not classified
   as passed.
 - System-wide scientific cache/fingerprint exposure outside the S9
-  authoritative packaging boundary.
+  authoritative packaging boundary, except where a later authorized increment
+  closes a named boundary.
 
-Do not begin Increment C from this document.
+Do not begin Increments C.2–C.5 from this document.
 Do not mark Product Quality Sprint 5 complete.
 Do not mark the S10 Bulk Review MVP complete.

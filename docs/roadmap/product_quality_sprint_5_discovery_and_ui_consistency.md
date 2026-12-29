@@ -4,21 +4,29 @@
 Increment A (GUI-thread isolation) is **accepted and integrated**.
 Increment B (S9 discovery and authoritative source-consistent packaging),
 including B.1–B.4, is **accepted and integrated**.
-Increments C–F are not started. Sprint 5 is **not** complete.  
-**Date:** 2026-12-24  
+Increment C.0 (system-wide scientific validation safety audit) is **accepted**.
+Increment C.1 (S7/S8 authoritative execution and publication), including the
+publication-seal correction, is **accepted and integrated**.
+Increment C.5 (scientific output-integrity audit) is **planned and not
+started**. Increments C.2–C.4 and D–F are not started. Sprint 5 is **not**
+complete.  
+**Date:** 2026-12-29  
 **Baseline (Phase 0 / Increment A):** `d087f1c150cc9d3245820d8003ba24d49e2e961a`  
 **Baseline (Increment B):** `e1c79554fa696124e17f51099b6913b6c8553a0b`  
+**Baseline (Increment C.0 / C.1):** `f8b46ad8c578f3e292f707c178333247780c866c`  
 **Scope:** Discovery cost reduction and cross-subsystem UI consistency (original
-post-C3 P2 package).  
+post-C3 P2 package), plus the accepted C.0 scientific-authorization sequence.  
 **Authority:** Phase 0 Architecture, Performance and UI Consistency Audit
 accepted; Increment A authorized, verified, and integrated; Increment B
-including B.1–B.4 accepted and integrated under the decisions below.  
+including B.1–B.4 accepted and integrated; Increment C.0 accepted; Increment
+C.1 accepted and integrated under the revised sequence below. Increment C.5
+is planned and not started.  
 **Related:** [`active_development_priority.md`](active_development_priority.md),
 [`product_quality_sprint_5_increment_b_architecture.md`](product_quality_sprint_5_increment_b_architecture.md),
 [`product_quality_sprint_4_workflow_continuity.md`](product_quality_sprint_4_workflow_continuity.md),
 [`product_quality_sprint_1_async_discovery.md`](product_quality_sprint_1_async_discovery.md).
 
-Do **not** begin Increments C–F from this document.
+Do **not** begin Increments C.2–C.5 or D–F from this document.
 Do **not** mark Sprint 5 complete.
 Do **not** mark the S10 Bulk Review MVP complete.
 
@@ -34,8 +42,10 @@ source-selection contracts.
 
 ## Locked architectural decisions (2026-12-17)
 
-These decisions authorize Sprint 5 and bind Increments A and B. They do not
-authorize Increments C–F.
+These decisions authorize Sprint 5 and bind Increments A and B. Increment C.0
+accepted a revised scientific-authorization sequence. Increment C.1 is
+accepted separately. These original decisions do not authorize Increments
+C.2–C.5 or D–F.
 
 1. Preserve authoritative scientific validation, provenance, and dependency
    checks.
@@ -69,8 +79,13 @@ authorize Increments C–F.
 | --- | --- | --- |
 | A | GUI-thread isolation of remaining expensive session-open, handoff, rediscovery, and redundant PI-report refresh work | **Accepted and integrated** |
 | B | S9 candidate listing vs selected-source validation; memoization audit before cache expansion | **Accepted and integrated** (including B.1–B.4) |
-| C | Inline discovery-error consistency | Not started |
-| D | Shared status-strip / remaining UI consistency | Not started |
+| C.0 | System-wide scientific validation safety audit | **Accepted** |
+| C.1 | S7/S8 authoritative execution and publication | **Accepted and integrated** |
+| C.2 | S9 exports, S10, Overlay and PI authorization | Not started |
+| C.3 | S6 execution and digest freshness | Not started |
+| C.4 | Cross-session identity and legacy compatibility | Not started |
+| C.5 | Scientific output-integrity audit | **Planned; not started** |
+| D | Shared status and error presentation, including inline discovery-error consistency | Not started |
 | E | Responsive layout, including S10 Bulk minimum-height | Not started |
 | F | Remaining Sprint 5 verification and acceptance | Not started |
 
@@ -233,8 +248,73 @@ classified as passed. Known Qt native-abort debt remains disclosed separately.
   limitation.
 - Consumed files larger than 64 MiB use private temporary snapshots for the
   duration of one authoritative scope.
-- Inline discovery-error consistency remains Increment C.
+- Inline discovery-error consistency remains Increment D.
 - S10 Refresh draft/WriterLock semantics remain outstanding.
+
+### Increment C.1 — S7/S8 authoritative execution and publication
+
+S7 inference and S8 arbitration collect fresh authoritative evidence at
+execution. Scientific artifacts are staged while the run remains ineligible.
+An independent `authoritative_validation_scope(fresh=True)` then revalidates
+live sources against the identities recorded at execution. Only a successful
+`run_meta.json` write seals completion. Success notifications run after that
+seal. A callback failure after the seal does not delete or reclassify the
+committed result.
+
+The existing pre-publication revalidation was moved to after staging. No third
+full validation walk was added. A normal publication uses two fresh
+authoritative boundaries: execution and final publication.
+
+**Increment C.1 status: accepted and integrated** against baseline
+`f8b46ad8c578f3e292f707c178333247780c866c`, including the publication-seal
+correction.
+
+#### Verification (2026-12-29)
+
+| Area | Result |
+| --- | --- |
+| Seal order | Staging, fresh revalidation, then the completion seal. Discovery while artifacts are staged stays ineligible. |
+| Source drift | S3 supersession, same-size preserved-mtime replacement, model and feature-spec drift, S7 wide-table replacement or deletion, and invalidation at the latest pre-seal point fail closed. |
+| Cleanup | Failed revalidation removes staged science where possible, records failed status, and leaves historical runs unchanged. Cleanup failure is reported and is not treated as success. |
+| Cancellation | Cancellation immediately before publication cancels the run. Cancellation after publication starts is ignored. |
+| Scientific outputs | Session E S7 prediction tables and S8 state/bout tables matched the earlier C.1 outputs. |
+
+Recorded process outcomes:
+
+- `tests/behavioral_inference`: **160 passed, 1 skipped**, exit **0**.
+- `tests/behavioral_arbitration`: **149 passed**, exit **0**.
+- S4, S5, S6, and project validation suites: exit **0**.
+- Ruff on the C.1 paths: exit **0**. Repository-wide Ruff still reports 9
+  pre-existing findings outside those paths, exit **1**.
+- Mypy on the C.1 production modules: exit **1**, limited to missing pandas
+  stubs already present on the baseline. The S8 page reports missing PySide6
+  stubs and one pre-existing unused `type: ignore`.
+- S8 GUI assertions: **17 passed**. The process then aborted with
+  **`-1073740791`** (`0xC0000409`). That aborting run is **not** classified
+  as passed. S7 GUI assertions likewise completed and then aborted with the
+  same code. Cancellation and responsiveness GUI suites exited **0**.
+
+#### Session E measurement
+
+| Path | Final revalidation | Fresh scopes | Uncached S3–S6 walks |
+| --- | ---: | ---: | --- |
+| S7 publication | 1.299 s | 2 | 2 each |
+| S8 publication | 1.081 s | 2 | 2 each |
+
+#### Remaining Increment C.1 limitations
+
+- The final walk is not atomic with the seal. A source can change after its
+  hash is taken and before the `run_meta.json` write finishes.
+- The seal is an in-place write, not an atomic replace.
+- Final revalidation runs inside the non-cancellable publication section.
+- If cleanup and the failed-status write both fail, leftover files or a
+  non-failed record may remain. The runner still raises.
+- S8 relies on live S6 validation for S6 parent identities.
+- Known Qt native teardown aborts remain disclosed and are not classified as
+  passed.
+
+Increment C.5, the scientific output-integrity audit, is planned and was not
+started.
 
 ---
 
@@ -291,7 +371,7 @@ evidence, and recorded test process exit codes.
 
 ## Explicit non-goals
 
-- Beginning Increments C–F.
+- Beginning Increments C.2–C.5 or D–F.
 - Expanding process-local cache use beyond the Increment B operation-scoped
   reuse already accepted.
 - Persistent or TTL scientific eligibility caches.

@@ -39,6 +39,7 @@ from behavioral_arbitration import (
 from behavioral_arbitration.config import PosturalSettings
 from behavioral_arbitration.contracts import QC_FILENAME
 from preprocess.models import OperationProgress
+from project.validation_policy import authoritative_validation_scope
 from runtime.cancellation import CancellationCallback
 from ui.controllers.run_preprocess_controller import open_folder_in_platform_explorer
 
@@ -613,14 +614,15 @@ class BehavioralArbitrationController:
                     processed_video_time_sec=None,
                 )
             )
-        request = self._build_request_after_revalidate(identity)
-        self.state.run_stage = "Running behavioral arbitration…"
-        return self._runner(
-            request,
-            progress_callback=progress_callback,
-            cancellation_requested=cancellation_requested,
-            publication_started=publication_started,
-        )
+        with authoritative_validation_scope():
+            request = self._build_request_after_revalidate(identity)
+            self.state.run_stage = "Running behavioral arbitration…"
+            return self._runner(
+                request,
+                progress_callback=progress_callback,
+                cancellation_requested=cancellation_requested,
+                publication_started=publication_started,
+            )
 
     def record_success(
         self,

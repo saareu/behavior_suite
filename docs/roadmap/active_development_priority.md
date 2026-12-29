@@ -1,7 +1,7 @@
 # Active Development Priority
 
-**Date:** 2026-12-24  
-**Roadmap baseline:** `e1c79554fa696124e17f51099b6913b6c8553a0b`  
+**Date:** 2026-12-29  
+**Roadmap baseline:** `f8b46ad8c578f3e292f707c178333247780c866c`  
 **Integration note:** S10 four-workspace layout + Detailed Timeline UX remain
 accepted and integrated from baseline
 `36e7397756d3fbb4e47a76df83b193c3dc445b0e` (on top of prior Sprint 5D.1 + 5B
@@ -10,11 +10,14 @@ S10 workspace geometry correction are accepted and integrated on this track.
 Product Quality Sprint 5 Increment A is accepted and integrated from baseline
 `d087f1c150cc9d3245820d8003ba24d49e2e961a`. Product Quality Sprint 5 Increment B,
 including B.1–B.4, is accepted and integrated from baseline
-`e1c79554fa696124e17f51099b6913b6c8553a0b`.  
-**Active product-quality track:** Product Quality Sprint 5 Increment B
-(S9 discovery and authoritative source-consistent packaging) is **accepted and
-integrated**. Increments C–F are **not started**. Product Quality Sprint 4 is
-**complete and accepted**. Product Quality Sprint 5 is **not complete**.
+`e1c79554fa696124e17f51099b6913b6c8553a0b`. Product Quality Sprint 5 Increment
+C.0 (system-wide scientific validation safety audit) is **accepted**.  
+**Active product-quality track:** Product Quality Sprint 5 Increment C.1
+(S7/S8 authoritative execution and publication), including the publication-seal
+correction, is **accepted and integrated**. Increment C.5 (scientific
+output-integrity audit) is **planned and not started**. Increments C.2–C.4 and
+D–F are **not started**. Product Quality Sprint 4 is **complete and accepted**.
+Product Quality Sprint 5 is **not complete**.
 
 ---
 
@@ -26,7 +29,7 @@ integrated**. Increments C–F are **not started**. Product Quality Sprint 4 is
 | Product Quality Sprint 2 | Complete |
 | Product Quality Sprint 3 | Complete and accepted |
 | Product Quality Sprint 4 | **Complete and accepted** — Increments A–C integrated; S10 geometry correction accepted as presentation-only |
-| Product Quality Sprint 5 | **Authorized**; Phase 0 accepted; Increments A and B **accepted and integrated**; Increments C–F not started; sprint **not complete** |
+| Product Quality Sprint 5 | **Authorized**; Phase 0 accepted; Increments A and B **accepted and integrated**; Increment C.0 **accepted**; Increment C.1 **accepted and integrated**; Increment C.5 **planned, not started**; Increments C.2–C.4 and D–F not started; sprint **not complete** |
 | S10 Bulk Review development detour | Integrated |
 | S10 posture | Field validation and maintenance |
 | S10 remaining functional human acceptance | **Open** |
@@ -79,11 +82,27 @@ accepted**:
 **Product Quality Sprint 5** (Discovery cost & UI consistency) is authorized.
 Phase 0 is accepted. Architectural decisions are locked. **Increment A
 (GUI-thread isolation) is accepted and integrated.** **Increment B, including
-B.1–B.4, is accepted and integrated.** Increments C–F are not started. Do
-**not** begin Increments C–F from this note. Do **not** mark Sprint 5 complete:
+B.1–B.4, is accepted and integrated.** **Increment C.0 is accepted.**
+**Increment C.1, including the publication-seal correction, is accepted and
+integrated.** The accepted revised sequence is:
+
+- **C.1** — S7/S8 authoritative execution and publication
+- **C.2** — S9 exports, S10, Overlay and PI authorization
+- **C.3** — S6 execution and digest freshness
+- **C.4** — Cross-session identity and legacy compatibility
+- **C.5** — Scientific output-integrity audit (**planned; not started**)
+- **D** — Shared status and error presentation
+- **E** — Responsive layouts
+- **F** — Final acceptance
+
+Do **not** begin Increments C.2–C.5 or D–F from this note. Do **not** mark
+Sprint 5 complete:
 
 - [`product_quality_sprint_5_discovery_and_ui_consistency.md`](product_quality_sprint_5_discovery_and_ui_consistency.md)
 - [`product_quality_sprint_5_increment_b_architecture.md`](product_quality_sprint_5_increment_b_architecture.md)
+- Increment C.1 acceptance, Session E seal measurement, and remaining
+  publication-window limitations are recorded in the Sprint 5 discovery note.
+  Increment C.5 remains planned and was not started.
 - Session E Increment A measurement: S2 `set_session` returns in ~3 ms; S2
   handoff validation now runs off the GUI thread (~1.2 s scientific duration,
   33 event-loop ticks).
@@ -96,7 +115,8 @@ B.1–B.4, is accepted and integrated.** Increments C–F are not started. Do
   onto the packaging session remains a documented compatibility limitation.
 - S10 Refresh draft/WriterLock semantics remain outstanding and were not
   modified in Increment A or Increment B.
-- Inline discovery-error consistency remains Increment C.
+- Inline discovery-error consistency is Increment D (shared status and error
+  presentation) under the accepted revised sequence.
 - Known Qt native aborts remain unresolved disclosed debt (including the
   aborted `test_open_in_editor_and_conflict_navigate_to_timeline` run —
   not classified as passed). Increment B GUI assertion runs that later abort
@@ -168,7 +188,7 @@ separate authorization says otherwise.
 ## Explicit non-goals of this checkpoint
 
 - Do not claim remaining Sprint 5C functional human GUI workflow tests passed.
-- Do not begin Product Quality Sprint 5 Increments C–F from this note.
+- Do not begin Product Quality Sprint 5 Increments C.2–C.5 or D–F from this note.
 - Do not create a release tag from this note.
 - Do not mark the entire Bulk Review MVP or S10 complete from layout acceptance,
   Sprint 5B laboratory API acceptance, Sprint 4 Continuity closure, or the S10
@@ -181,4 +201,5 @@ separate authorization says otherwise.
 - Do not classify Qt native-abort test runs as passed.
 - Do not treat the S10 Bulk minimum-height constraint as closed.
 - Do not treat the outstanding S10 Refresh draft/WriterLock issue as closed.
-- Do not mark Product Quality Sprint 5 complete after Increment B integration.
+- Do not mark Product Quality Sprint 5 complete after Increment B integration
+  or Increment C.1 acceptance.

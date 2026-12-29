@@ -131,13 +131,11 @@ class BehavioralArbitrationPage(QWidget):
                 self.progress.setVisible(True)
                 self.progress.setRange(0, 0)
                 self.stage_label.setText(state.run_stage)
-            elif not state.task_running and not self.task_runner.is_running:
-                if state.run_stage == STATUS_CANCELED:
-                    self.stage_label.setText("Canceled")
-                elif state.run_error:
-                    self.stage_label.setText(f"Failed: {state.run_error}")
-                else:
-                    self.stage_label.setText(state.run_stage)
+            elif not state.task_running:
+                # record_success / record_failure already stored the outcome.
+                # The worker thread can still be marked running while post-run
+                # discovery finishes, and that must not hide the recorded stage.
+                self._show_recorded_run_stage()
         finally:
             self._syncing_widgets = False
         self._update_enabled()
@@ -582,11 +580,19 @@ class BehavioralArbitrationPage(QWidget):
             self._active_discovery_identity = None
         if not self.controller.state.task_running and not self.discovery_runner.is_running:
             self.progress.setVisible(False)
-            if self.controller.state.run_stage == "Not started":
-                self.stage_label.setText(self.controller.state.run_stage)
+            self._show_recorded_run_stage()
         self._update_enabled()
         self._emit_running_changed()
         self.task_finished.emit()
+
+    def _show_recorded_run_stage(self) -> None:
+        state = self.controller.state
+        if state.run_stage == STATUS_CANCELED:
+            self.stage_label.setText("Canceled")
+        elif state.run_error:
+            self.stage_label.setText(f"Failed: {state.run_error}")
+        else:
+            self.stage_label.setText(state.run_stage)
 
     def _apply_settings(self) -> None:
         if not self._guard_idle("apply settings"):
@@ -1093,10 +1099,12 @@ class BehavioralArbitrationPage(QWidget):
         self.elapsed_timer.stop()
         self._started_at = None
         # Keep indeterminate progress if post-success discovery was started.
+        # If that discovery already finished, restore the recorded outcome.
         if not (
             self.controller.state.discovery_running or self.discovery_runner.is_running
         ):
             self.progress.setVisible(False)
+            self._show_recorded_run_stage()
         self._update_enabled()
         self._emit_running_changed()
         self.task_finished.emit()

@@ -7,8 +7,8 @@ Pipeline:
   → run Sprint 2 inference engine (in memory)
   → validate predictions + derive wide views
   → QC + model manifest + provenance
-  → revalidate S6 / model digests
-  → publish artifacts atomically
+  → publish artifacts atomically while the run remains ineligible
+  → revalidate S6 / model digests against live source evidence
   → record completion or failure
 
 Partial science artifacts are never marked completed / eligible.
@@ -86,6 +86,7 @@ from project.validation_memo import (
     memoized_validation,
     run_dir_fingerprint,
 )
+from project.validation_policy import authoritative_validation_scope
 from runtime.cancellation import CancellationCallback, raise_if_cancellation_requested
 
 ProgressCallback = Callable[[OperationProgress], None]
@@ -161,8 +162,28 @@ def run_behavioral_inference_publication(
     provided, safe checkpoints raise :class:`BehavioralInferenceCancelledError`
     before the publication critical section. Once publication begins, cancellation
     is ignored and the run finishes as completed or failed.
+
+    Scientific execution and publication collect fresh authoritative evidence.
+    Historical process-local eligibility or digest-cache successes cannot
+    authorize inference.
     """
 
+    with authoritative_validation_scope():
+        return _run_behavioral_inference_publication(
+            request,
+            progress_callback=progress_callback,
+            cancellation_requested=cancellation_requested,
+            publication_started=publication_started,
+        )
+
+
+def _run_behavioral_inference_publication(
+    request: BehavioralInferenceRequest,
+    *,
+    progress_callback: ProgressCallback | None = None,
+    cancellation_requested: CancellationCallback | None = None,
+    publication_started: PublicationStartedCallback | None = None,
+) -> BehavioralInferenceRunResult:
     purpose = request.run_purpose.strip()
     if not purpose:
         raise PublicationError("run_purpose must not be empty.")
@@ -408,23 +429,6 @@ def run_behavioral_inference_publication(
         )
         assert_structural_qc(qc_summary)
 
-        _raise_if_s7_cancelled(cancellation_requested)
-        _report_progress(
-            progress_callback,
-            phase="revalidating_sources",
-            message="Revalidating sources",
-            completed_units=0,
-            total_units=None,
-            is_indeterminate=True,
-        )
-        # Revalidate S6 eligibility + digests immediately before publish.
-        _revalidate_s6_before_publish(
-            s6_run_dir=s6_run_dir,
-            recorded_features_sha=features_sha,
-            features_path=features_path,
-        )
-        _revalidate_models_before_publish(model_manifest)
-
         # Checkpoint: final pre-publication gate.
         _raise_if_s7_cancelled(cancellation_requested)
         in_publication = True
@@ -448,6 +452,26 @@ def run_behavioral_inference_publication(
         _write_json(paths.model_manifest, model_manifest)
         science_written = True
 
+        _report_progress(
+            progress_callback,
+            phase="revalidating_sources",
+            message="Revalidating sources",
+            completed_units=0,
+            total_units=None,
+            is_indeterminate=True,
+        )
+        # Independent live revalidation after staging and immediately before
+        # the durable completion seal. Compares live source evidence against
+        # the identities recorded at execution.
+        with authoritative_validation_scope(fresh=True):
+            _revalidate_s6_before_publish(
+                s6_run_dir=s6_run_dir,
+                recorded_features_sha=features_sha,
+                features_path=features_path,
+                recorded_s6_info=s6_info,
+            )
+            _revalidate_models_before_publish(model_manifest)
+
         if qc_summary.has_warnings:
             status = STATUS_COMPLETED_WITH_WARNINGS
             warnings = qc_summary.warnings
@@ -455,14 +479,6 @@ def run_behavioral_inference_publication(
             status = STATUS_COMPLETED
             warnings = ()
         success = True
-        _report_progress(
-            progress_callback,
-            phase="completed",
-            message=f"Behavioral inference finished ({status})",
-            completed_units=1,
-            total_units=1,
-            is_indeterminate=False,
-        )
     except BehavioralInferenceCancelledError as exc:
         if in_publication:
             # Should not occur: cancel checks stop before publication begins.
@@ -475,17 +491,17 @@ def run_behavioral_inference_publication(
             success = False
             canceled = True
             error_message = str(exc)
-        _unlink_science_artifacts(paths)
+        error_message += _unlink_science_artifacts(paths)
         science_written = False
     except Exception as exc:
         status = STATUS_FAILED
         success = False
         error_message = str(exc)
-        _unlink_science_artifacts(paths)
+        error_message += _unlink_science_artifacts(paths)
         science_written = False
 
     completed_at = _iso_now()
-    _persist_records(
+    record_warnings = _persist_records(
         paths=paths,
         run_id=run_id,
         run_purpose=purpose,
@@ -510,6 +526,20 @@ def run_behavioral_inference_publication(
     if not success:
         raise PublicationError(error_message or "Behavioral inference publication failed.")
 
+    warnings = (*warnings, *record_warnings)
+    # Durable completion is already sealed. A completion callback failure
+    # must not delete or reclassify committed scientific results.
+    try:
+        _report_progress(
+            progress_callback,
+            phase="completed",
+            message=f"Behavioral inference finished ({status})",
+            completed_units=1,
+            total_units=1,
+            is_indeterminate=False,
+        )
+    except Exception as exc:
+        warnings = (*warnings, f"Completion callback failed after publication: {exc}")
     return BehavioralInferenceRunResult(
         success=True,
         status=status,
@@ -906,6 +936,7 @@ def _revalidate_s6_before_publish(
     s6_run_dir: Path,
     recorded_features_sha: str,
     features_path: Path,
+    recorded_s6_info: Mapping[str, Any],
 ) -> None:
     if not is_s6_run_eligible_for_downstream(s6_run_dir):
         raise ProvenanceError(
@@ -916,7 +947,16 @@ def _revalidate_s6_before_publish(
         raise ProvenanceError(
             "S6 dyadic_features SHA256 changed during S7 processing."
         )
-    validate_s6_run_for_downstream(s6_run_dir)
+    live = validate_s6_run_for_downstream(s6_run_dir)
+    for key in (
+        "s4_run_dir",
+        "s5_run_dir",
+        "prepared_sync_sha256",
+        "final_pose_sha256",
+        "blob_features_sha256",
+    ):
+        if live.get(key) != recorded_s6_info.get(key):
+            raise ProvenanceError(f"S6 source {key} changed during S7 processing.")
 
 
 def _revalidate_models_before_publish(manifest: Mapping[str, Any]) -> None:
@@ -946,9 +986,23 @@ def _revalidate_models_before_publish(manifest: Mapping[str, Any]) -> None:
             raise ProvenanceError(
                 f"Cannot publish: model digest changed for '{name}' during run"
             )
+        recorded_feat = _optional_text(item.get("feature_spec_sha256"))
+        if recorded_feat is not None:
+            feat_path = Path(bundle_dir) / "feature_spec.json"
+            if not feat_path.is_file():
+                raise ProvenanceError(
+                    f"Cannot publish: feature_spec.json missing for '{name}'"
+                )
+            if _sha256(feat_path).lower() != recorded_feat.lower():
+                raise ProvenanceError(
+                    f"Cannot publish: feature_spec digest changed for '{name}' during run"
+                )
 
 
-def _unlink_science_artifacts(paths: _RunPaths) -> None:
+def _unlink_science_artifacts(paths: _RunPaths) -> str:
+    """Remove staged science; describe anything that could not be removed."""
+
+    remaining: list[str] = []
     for path in (
         paths.predictions,
         paths.specialist_predictions,
@@ -957,9 +1011,29 @@ def _unlink_science_artifacts(paths: _RunPaths) -> None:
         paths.qc,
         paths.model_manifest,
     ):
-        if path.exists():
-            with suppress(OSError):
-                path.unlink()
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            remaining.append(path.name)
+    if not remaining:
+        return ""
+    return f" Staged artifacts could not be removed: {', '.join(remaining)}."
+
+
+def _write_companion_records(writers: Sequence[Callable[[], None]]) -> tuple[str, ...]:
+    """Write non-authoritative records after ``run_meta.json`` is durable.
+
+    ``run_meta.json`` alone decides the outcome, so a companion failure is
+    reported as a warning and never changes a sealed result.
+    """
+
+    problems: list[str] = []
+    for write in writers:
+        try:
+            write()
+        except Exception as exc:
+            problems.append(f"Run record could not be updated after sealing: {exc}")
+    return tuple(problems)
 
 
 def _persist_records(
@@ -981,15 +1055,14 @@ def _persist_records(
     settings_snapshot: Mapping[str, Any],
     dyadic_wide_written: bool,
     focal_wide_written: bool,
-) -> None:
-    _write_json(
-        paths.run_meta,
-        _run_meta_payload(
+) -> tuple[str, ...]:
+    def _meta(seal_status: str, seal_error: str | None, written: bool) -> dict[str, Any]:
+        return _run_meta_payload(
             run_id=run_id,
             run_purpose=run_purpose,
             created_at=created_at,
             completed_at=completed_at,
-            status=status,
+            status=seal_status,
             session_root=session_root,
             paths=paths,
             config=config,
@@ -997,42 +1070,50 @@ def _persist_records(
             result=result,
             qc_summary=qc_summary,
             model_manifest=model_manifest,
-            error_message=error_message,
-            science_written=science_written,
+            error_message=seal_error,
+            science_written=written,
             settings_snapshot=settings_snapshot,
-            dyadic_wide_written=dyadic_wide_written,
-            focal_wide_written=focal_wide_written,
-        ),
-    )
+            dyadic_wide_written=written and dyadic_wide_written,
+            focal_wide_written=written and focal_wide_written,
+        )
+
+    try:
+        # Completion seal: this write alone makes the run eligible downstream.
+        _write_json(paths.run_meta, _meta(status, error_message, science_written))
+    except Exception as exc:
+        message = f"S7 run record could not be sealed: {exc}."
+        if error_message:
+            message = f"{error_message} {message}"
+        message += _unlink_science_artifacts(paths)
+        with suppress(Exception):
+            _write_json(paths.run_meta, _meta(STATUS_FAILED, message, False))
+        raise PublicationError(message) from exc
+
     snapshot = dict(settings_snapshot)
     snapshot["status"] = status
-    _write_yaml(paths.settings_used, snapshot)
-    if qc_summary is not None and status in (
-        STATUS_COMPLETED,
-        STATUS_COMPLETED_WITH_WARNINGS,
-    ):
-        _write_json(paths.qc, qc_summary.to_metadata())
-    if model_manifest is not None and status in (
-        STATUS_COMPLETED,
-        STATUS_COMPLETED_WITH_WARNINGS,
-    ):
-        _write_json(paths.model_manifest, model_manifest)
-    _write_processing_log(
-        path=paths.processing_log,
-        run_id=run_id,
-        run_purpose=run_purpose,
-        created_at=created_at,
-        completed_at=completed_at,
-        status=status,
-        session_root=session_root,
-        paths=paths,
-        config=config,
-        provenance=provenance,
-        result=result,
-        qc_summary=qc_summary,
-        model_manifest=model_manifest,
-        error_message=error_message,
-        science_written=science_written,
+    # QC and the model manifest were staged before final revalidation and are
+    # not rewritten here: readers may already be consuming the sealed run.
+    return _write_companion_records(
+        (
+            lambda: _write_yaml(paths.settings_used, snapshot),
+            lambda: _write_processing_log(
+                path=paths.processing_log,
+                run_id=run_id,
+                run_purpose=run_purpose,
+                created_at=created_at,
+                completed_at=completed_at,
+                status=status,
+                session_root=session_root,
+                paths=paths,
+                config=config,
+                provenance=provenance,
+                result=result,
+                qc_summary=qc_summary,
+                model_manifest=model_manifest,
+                error_message=error_message,
+                science_written=science_written,
+            ),
+        )
     )
 
 

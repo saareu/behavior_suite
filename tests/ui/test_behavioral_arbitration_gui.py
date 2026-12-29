@@ -541,6 +541,37 @@ def test_completed_with_warnings_remains_successful_presentation(
     assert STATUS_COMPLETED_WITH_WARNINGS in page.stage_label.text()
 
 
+def test_recorded_stage_survives_discovery_finishing_before_run_thread(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Post-run discovery can finish while the arbitration thread is still marked running."""
+
+    controller, _fixture = _ready_controller(monkeypatch, tmp_path)
+    page = BehavioralArbitrationPage(controller)
+    page.show()
+    _wait_page_idle(page)
+
+    controller.state.task_running = False
+    controller.state.run_error = None
+    controller.state.run_stage = STATUS_COMPLETED_WITH_WARNINGS
+    page.stage_label.setText("Discovering S7/S8 artifacts…")
+    page.task_runner._thread = object()
+    try:
+        assert page.task_runner.is_running
+        page.refresh_from_state()
+        assert STATUS_COMPLETED_WITH_WARNINGS in page.stage_label.text()
+
+        page.stage_label.setText("Discovering S7/S8 artifacts…")
+        controller.state.run_stage = "Failed"
+        controller.state.run_error = "ordinary publication failure"
+        page.refresh_from_state()
+        assert page.stage_label.text().startswith("Failed:")
+        assert "ordinary publication failure" in page.stage_label.text()
+    finally:
+        page.task_runner._thread = None
+        page.close()
+
+
 def test_settings_config_roundtrip() -> None:
     config = BehavioralArbitrationConfig().validated()
     settings = BehavioralArbitrationUiSettings.from_config(config)

@@ -131,11 +131,24 @@ def write_dyadic_features_parquet(path: Path | str, table: pd.DataFrame) -> Path
 def load_dyadic_features_table(path: Path | str) -> pd.DataFrame:
     """Load a previously written dyadic_features_full.parquet."""
 
+    from project.operation_validation import scoped_read_parquet
+
     file_path = Path(path).expanduser().resolve()
     if not file_path.is_file():
         raise CombinedFeaturesError(f"dyadic_features_full.parquet is missing: {file_path}")
+
+    def _read() -> pd.DataFrame:
+        try:
+            return pd.read_parquet(file_path)
+        except Exception as exc:  # noqa: BLE001 — surface as S6 error
+            raise CombinedFeaturesError(
+                f"Could not read dyadic_features_full.parquet: {file_path}: {exc}"
+            ) from exc
+
     try:
-        frame = pd.read_parquet(file_path)
+        frame = scoped_read_parquet(file_path, _read)
+    except CombinedFeaturesError:
+        raise
     except Exception as exc:  # noqa: BLE001 — surface as S6 error
         raise CombinedFeaturesError(
             f"Could not read dyadic_features_full.parquet: {file_path}: {exc}"

@@ -297,8 +297,10 @@ def build_synthetic_session(
     s7_dir.mkdir(parents=True, exist_ok=True)
     dyadic.to_parquet(s7_dir / DYADIC_WIDE_FILENAME, index=False)
     focal.to_parquet(s7_dir / FOCAL_WIDE_FILENAME, index=False)
-    # Minimal canonical stub so discovery sees predictions artifact.
-    (s7_dir / PREDICTIONS_FILENAME).write_bytes(b"parquet-stub")
+    # Minimal canonical table so discovery sees a parseable predictions artifact.
+    pd.DataFrame({"dense_frame_idx": [0], "detector_name": ["nose_to_nose"]}).to_parquet(
+        s7_dir / PREDICTIONS_FILENAME, index=False
+    )
     (s7_dir / QC_FILENAME).write_text("{}\n", encoding="utf-8")
     (s7_dir / SETTINGS_USED_FILENAME).write_text("schema_version: x\n", encoding="utf-8")
 

@@ -454,6 +454,7 @@ def validate_joint_s7_s6_for_s8(
         raise IntakeError(f"Linked S6 revalidation failed: {exc}") from exc
 
     warnings: list[str] = []
+    _require_canonical_predictions(s7_dir)
     dyadic_wide, focal_wide = _load_s7_wide_views(s7_dir, linked["s7_meta"])
     features = _load_s6_features(s6_dir)
 
@@ -531,6 +532,33 @@ def _optional_text(value: Any) -> str | None:
     return text or None
 
 
+def _require_canonical_predictions(s7_run_dir: Path) -> None:
+    """Structurally validate canonical S7 predictions without rebuilding wides.
+
+    S8 consumes the wide prediction tables. Canonical ``predictions.parquet``
+    remains required lineage: it must exist and parse. This does not introduce
+    a new scientific equivalence rule between canonical and wide views.
+    """
+
+    predictions_path = s7_run_dir / PREDICTIONS_FILENAME
+    if not predictions_path.is_file():
+        raise IntakeError(
+            f"S7 run missing {PREDICTIONS_FILENAME}: {predictions_path}"
+        )
+    from project.operation_validation import scoped_read_parquet
+
+    try:
+        scoped_read_parquet(
+            predictions_path, lambda: pd.read_parquet(predictions_path)
+        )
+    except IntakeError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — surface as intake failure
+        raise IntakeError(
+            f"S7 {PREDICTIONS_FILENAME} is unreadable: {predictions_path}: {exc}"
+        ) from exc
+
+
 def _load_s7_wide_views(
     s7_run_dir: Path,
     s7_meta: Mapping[str, Any],
@@ -538,7 +566,12 @@ def _load_s7_wide_views(
     dyadic_path = s7_run_dir / DYADIC_WIDE_FILENAME
     focal_path = s7_run_dir / FOCAL_WIDE_FILENAME
     if dyadic_path.is_file() and focal_path.is_file():
-        return pd.read_parquet(dyadic_path), pd.read_parquet(focal_path)
+        from project.operation_validation import scoped_read_parquet
+
+        return (
+            scoped_read_parquet(dyadic_path, lambda: pd.read_parquet(dyadic_path)),
+            scoped_read_parquet(focal_path, lambda: pd.read_parquet(focal_path)),
+        )
 
     # Dual intake: build from canonical when wide views were not emitted.
     predictions_path = s7_run_dir / PREDICTIONS_FILENAME
@@ -557,7 +590,9 @@ def _load_s6_features(s6_run_dir: Path) -> pd.DataFrame:
     path = s6_run_dir / DYADIC_FEATURES_FILENAME
     if not path.is_file():
         raise IntakeError(f"Linked S6 missing {DYADIC_FEATURES_FILENAME}: {path}")
-    return pd.read_parquet(path)
+    from project.operation_validation import scoped_read_parquet
+
+    return scoped_read_parquet(path, lambda: pd.read_parquet(path))
 
 
 def _resolve_detector_coverage(

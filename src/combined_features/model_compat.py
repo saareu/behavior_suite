@@ -164,6 +164,17 @@ def resolve_required_features(spec: Mapping[str, Any]) -> tuple[str, ...]:
 
 def load_feature_spec(path: Path | str) -> dict[str, Any]:
     file_path = Path(path).expanduser().resolve()
+    from project.validation_policy import authoritative_validation_active
+
+    if authoritative_validation_active():
+        from project.operation_validation import operation_cached_json_mapping
+
+        payload = operation_cached_json_mapping(file_path)
+        if payload is None:
+            raise CombinedFeaturesError(
+                f"Could not load feature_spec.json: {file_path}"
+            )
+        return payload
     if not file_path.is_file():
         raise CombinedFeaturesError(f"feature_spec.json is missing: {file_path}")
     try:

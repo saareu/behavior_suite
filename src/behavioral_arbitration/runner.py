@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -116,6 +116,7 @@ from project.validation_memo import (
     memoized_validation,
     run_dir_fingerprint,
 )
+from project.validation_policy import authoritative_validation_scope
 from runtime.cancellation import (
     CancellationCallback,
     raise_if_cancellation_requested,
@@ -399,8 +400,28 @@ def run_behavioral_arbitration_publication(
     provided, safe checkpoints raise :class:`BehavioralArbitrationCancelledError`
     before the publication critical section. Once publication begins, cancellation
     is ignored and the run finishes as completed or failed.
+
+    Scientific execution and publication collect fresh authoritative evidence.
+    Historical process-local eligibility or digest-cache successes cannot
+    authorize arbitration.
     """
 
+    with authoritative_validation_scope():
+        return _run_behavioral_arbitration_publication(
+            request,
+            progress_callback=progress_callback,
+            cancellation_requested=cancellation_requested,
+            publication_started=publication_started,
+        )
+
+
+def _run_behavioral_arbitration_publication(
+    request: BehavioralArbitrationRequest,
+    progress_callback: ProgressCallback | None = None,
+    *,
+    cancellation_requested: CancellationCallback | None = None,
+    publication_started: PublicationStartedCallback | None = None,
+) -> BehavioralArbitrationRunResult:
     purpose = request.run_purpose.strip()
     if not purpose:
         raise PublicationError("run_purpose must not be empty.")
@@ -612,13 +633,7 @@ def run_behavioral_arbitration_publication(
         )
         assert_structural_qc(qc_summary)
 
-        _revalidate_sources_before_publish(
-            s7_run_dir=s7_run_dir,
-            s6_run_dir=s6_run_dir,
-            digests=digests,
-        )
-
-        # Checkpoint 7: final pre-publication gate (after upstream revalidation).
+        # Checkpoint 7: final pre-publication gate.
         _raise_if_s8_cancelled(cancellation_requested)
         in_publication = True
         if publication_started is not None:
@@ -640,6 +655,23 @@ def run_behavioral_arbitration_publication(
         _write_json(paths.qc, qc_summary.to_metadata())
         science_written = True
 
+        _report_progress(
+            progress_callback,
+            phase="revalidating_sources",
+            message="Revalidating sources…",
+            completed_units=5,
+            total_units=total_phases,
+            is_indeterminate=False,
+        )
+        # Independent live revalidation after staging and immediately before
+        # the durable completion seal. Compares live S7/S6 evidence against
+        # the digests recorded at execution.
+        _revalidate_sources_before_publish(
+            s7_run_dir=s7_run_dir,
+            s6_run_dir=s6_run_dir,
+            digests=digests,
+        )
+
         if qc_summary.has_warnings:
             status = STATUS_COMPLETED_WITH_WARNINGS
             warnings = qc_summary.warnings
@@ -647,14 +679,6 @@ def run_behavioral_arbitration_publication(
             status = STATUS_COMPLETED
             warnings = ()
         success = True
-        _report_progress(
-            progress_callback,
-            phase="complete",
-            message=f"Behavioral arbitration {status}.",
-            completed_units=total_phases,
-            total_units=total_phases,
-            is_indeterminate=False,
-        )
     except BehavioralArbitrationCancelledError as exc:
         if in_publication:
             # Should not occur: cancel checks stop before publication begins.
@@ -667,35 +691,19 @@ def run_behavioral_arbitration_publication(
             success = False
             canceled = True
             error_message = str(exc)
-        _unlink_science_artifacts(paths)
+        error_message += _unlink_science_artifacts(paths)
         science_written = False
         diagnostics_written = False
-        _report_progress(
-            progress_callback,
-            phase="canceled",
-            message=f"Behavioral arbitration canceled: {exc}",
-            completed_units=None,
-            total_units=total_phases,
-            is_indeterminate=True,
-        )
     except Exception as exc:
         status = STATUS_FAILED
         success = False
         error_message = str(exc)
-        _unlink_science_artifacts(paths)
+        error_message += _unlink_science_artifacts(paths)
         science_written = False
         diagnostics_written = False
-        _report_progress(
-            progress_callback,
-            phase="failed",
-            message=f"Behavioral arbitration failed: {exc}",
-            completed_units=None,
-            total_units=total_phases,
-            is_indeterminate=True,
-        )
 
     completed_at = _iso_now()
-    _persist_records(
+    record_warnings = _persist_records(
         paths=paths,
         run_id=run_id,
         run_purpose=purpose,
@@ -712,6 +720,25 @@ def run_behavioral_arbitration_publication(
         settings_snapshot=settings_snapshot,
         diagnostics_written=diagnostics_written,
     )
+
+    warnings = (*warnings, *record_warnings)
+    # The outcome is already durable. A notification failure must not delete or
+    # reclassify it.
+    try:
+        _report_progress(
+            progress_callback,
+            phase="complete" if success else "canceled" if canceled else "failed",
+            message=(
+                f"Behavioral arbitration {status}."
+                if success
+                else f"Behavioral arbitration {status}: {error_message}"
+            ),
+            completed_units=total_phases if success else None,
+            total_units=total_phases,
+            is_indeterminate=not success,
+        )
+    except Exception as exc:
+        warnings = (*warnings, f"Outcome callback failed after sealing: {exc}")
 
     if canceled:
         raise BehavioralArbitrationCancelledError(error_message or _CANCEL_MESSAGE)
@@ -973,40 +1000,47 @@ def _revalidate_sources_before_publish(
     s6_run_dir: Path,
     digests: Mapping[str, str | None],
 ) -> None:
-    if not is_s7_run_eligible_for_downstream(s7_run_dir):
-        raise ProvenanceError("S7 became ineligible during S8 processing.")
-    validate_s7_run_for_downstream(s7_run_dir)
-    if not is_s6_run_eligible_for_downstream(s6_run_dir):
-        raise ProvenanceError("S6 became ineligible during S8 processing.")
-    validate_s6_run_for_downstream(s6_run_dir)
+    with authoritative_validation_scope(fresh=True):
+        if not is_s7_run_eligible_for_downstream(s7_run_dir):
+            raise ProvenanceError("S7 became ineligible during S8 processing.")
+        live_s7 = validate_s7_run_for_downstream(s7_run_dir)
+        if Path(live_s7["source_s6_run_dir"]).resolve() != s6_run_dir.resolve():
+            raise ProvenanceError("S7 linked S6 run changed during S8 processing.")
+        if not is_s6_run_eligible_for_downstream(s6_run_dir):
+            raise ProvenanceError("S6 became ineligible during S8 processing.")
+        validate_s6_run_for_downstream(s6_run_dir)
 
-    predictions = s7_run_dir / PREDICTIONS_FILENAME
-    if (
-        digests.get("predictions_sha256")
-        and predictions.is_file()
-        and _sha256(predictions).lower() != str(digests["predictions_sha256"]).lower()
-    ):
-        raise ProvenanceError("S7 predictions SHA256 changed during S8 processing.")
-    for name, filename in (
-        ("dyadic_wide_sha256", DYADIC_WIDE_FILENAME),
-        ("focal_wide_sha256", FOCAL_WIDE_FILENAME),
-    ):
-        recorded = digests.get(name)
-        path = s7_run_dir / filename
-        if recorded and path.is_file() and _sha256(path).lower() != str(recorded).lower():
+        predictions = s7_run_dir / PREDICTIONS_FILENAME
+        if (
+            digests.get("predictions_sha256")
+            and predictions.is_file()
+            and _sha256(predictions).lower() != str(digests["predictions_sha256"]).lower()
+        ):
+            raise ProvenanceError("S7 predictions SHA256 changed during S8 processing.")
+        for name, filename in (
+            ("dyadic_wide_sha256", DYADIC_WIDE_FILENAME),
+            ("focal_wide_sha256", FOCAL_WIDE_FILENAME),
+        ):
+            recorded = digests.get(name)
+            path = s7_run_dir / filename
+            if not recorded:
+                continue
+            if not path.is_file():
+                raise ProvenanceError(f"S7 {filename} disappeared during S8 processing.")
+            if _sha256(path).lower() != str(recorded).lower():
+                raise ProvenanceError(
+                    f"S7 {filename} SHA256 changed during S8 processing."
+                )
+        features = s6_run_dir / DYADIC_FEATURES_FILENAME
+        recorded_feat = digests.get("dyadic_features_sha256")
+        if (
+            recorded_feat
+            and features.is_file()
+            and _sha256(features).lower() != str(recorded_feat).lower()
+        ):
             raise ProvenanceError(
-                f"S7 {filename} SHA256 changed during S8 processing."
+                "S6 dyadic_features SHA256 changed during S8 processing."
             )
-    features = s6_run_dir / DYADIC_FEATURES_FILENAME
-    recorded_feat = digests.get("dyadic_features_sha256")
-    if (
-        recorded_feat
-        and features.is_file()
-        and _sha256(features).lower() != str(recorded_feat).lower()
-    ):
-        raise ProvenanceError(
-            "S6 dyadic_features SHA256 changed during S8 processing."
-        )
 
 
 def _build_provenance(
@@ -1043,16 +1077,39 @@ def _build_provenance(
     }
 
 
-def _unlink_science_artifacts(paths: _RunPaths) -> None:
+def _unlink_science_artifacts(paths: _RunPaths) -> str:
+    """Remove staged science; describe anything that could not be removed."""
+
+    remaining: list[str] = []
     for path in (
         paths.behavior_states,
         paths.behavior_bouts,
         paths.diagnostics,
         paths.qc,
     ):
-        if path.exists():
-            with suppress(OSError):
-                path.unlink()
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            remaining.append(path.name)
+    if not remaining:
+        return ""
+    return f" Staged artifacts could not be removed: {', '.join(remaining)}."
+
+
+def _write_companion_records(writers: Sequence[Callable[[], None]]) -> tuple[str, ...]:
+    """Write non-authoritative records after ``run_meta.json`` is durable.
+
+    ``run_meta.json`` alone decides the outcome, so a companion failure is
+    reported as a warning and never changes a sealed result.
+    """
+
+    problems: list[str] = []
+    for write in writers:
+        try:
+            write()
+        except Exception as exc:
+            problems.append(f"Run record could not be updated after sealing: {exc}")
+    return tuple(problems)
 
 
 def _persist_records(
@@ -1072,49 +1129,61 @@ def _persist_records(
     science_written: bool,
     settings_snapshot: Mapping[str, Any],
     diagnostics_written: bool,
-) -> None:
-    _write_json(
-        paths.run_meta,
-        _run_meta_payload(
+) -> tuple[str, ...]:
+    def _meta(seal_status: str, seal_error: str | None, written: bool) -> dict[str, Any]:
+        return _run_meta_payload(
             run_id=run_id,
             run_purpose=run_purpose,
             created_at=created_at,
             completed_at=completed_at,
-            status=status,
+            status=seal_status,
             session_root=session_root,
             paths=paths,
             config=config,
             provenance=provenance,
             result=result,
             qc_summary=qc_summary,
-            error_message=error_message,
-            science_written=science_written,
+            error_message=seal_error,
+            science_written=written,
             settings_snapshot=settings_snapshot,
-            diagnostics_written=diagnostics_written,
-        ),
-    )
+            diagnostics_written=written and diagnostics_written,
+        )
+
+    try:
+        # Completion seal: this write alone makes the run eligible downstream.
+        _write_json(paths.run_meta, _meta(status, error_message, science_written))
+    except Exception as exc:
+        message = f"S8 run record could not be sealed: {exc}."
+        if error_message:
+            message = f"{error_message} {message}"
+        message += _unlink_science_artifacts(paths)
+        with suppress(Exception):
+            _write_json(paths.run_meta, _meta(STATUS_FAILED, message, False))
+        raise PublicationError(message) from exc
+
     snapshot = dict(settings_snapshot)
     snapshot["status"] = status
-    _write_yaml(paths.settings_used, snapshot)
-    if qc_summary is not None and status in (
-        STATUS_COMPLETED,
-        STATUS_COMPLETED_WITH_WARNINGS,
-    ):
-        _write_json(paths.qc, qc_summary.to_metadata())
-    _write_processing_log(
-        path=paths.processing_log,
-        run_id=run_id,
-        run_purpose=run_purpose,
-        created_at=created_at,
-        completed_at=completed_at,
-        status=status,
-        session_root=session_root,
-        paths=paths,
-        provenance=provenance,
-        result=result,
-        qc_summary=qc_summary,
-        error_message=error_message,
-        science_written=science_written,
+    # QC was staged before final revalidation and is not rewritten here:
+    # readers may already be consuming the sealed run.
+    return _write_companion_records(
+        (
+            lambda: _write_yaml(paths.settings_used, snapshot),
+            lambda: _write_processing_log(
+                path=paths.processing_log,
+                run_id=run_id,
+                run_purpose=run_purpose,
+                created_at=created_at,
+                completed_at=completed_at,
+                status=status,
+                session_root=session_root,
+                paths=paths,
+                provenance=provenance,
+                result=result,
+                qc_summary=qc_summary,
+                error_message=error_message,
+                science_written=science_written,
+            ),
+        )
     )
 
 

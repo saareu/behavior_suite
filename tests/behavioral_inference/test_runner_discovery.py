@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -31,12 +33,22 @@ from behavioral_inference import (
     summarize_behavioral_inference_project,
     validate_s7_run_for_downstream,
 )
-from behavioral_inference.config import DEFAULT_WORKING_THRESHOLDS
+from behavioral_inference.config import (
+    DEFAULT_WORKING_THRESHOLDS,
+    load_behavioral_inference_config,
+)
 from combined_features.config import ModelRegistrySettings
 from tests.behavioral_inference.fake_models import (
     make_loaded_model,
     make_two_mouse_feature_frame,
 )
+
+_LAB_SESSION = (
+    Path(__file__).resolve().parents[2] / "test_cases" / "E_full_session_integration"
+)
+_MODELS = Path(__file__).resolve().parents[2] / "models"
+_S6_ID = "combined_features__20261025T173244"
+_TEXT_SUFFIXES = {".json", ".yaml", ".yml", ".txt", ".csv", ".md", ".log", ".ini"}
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -329,38 +341,74 @@ def test_failure_without_eligible_partial_output(
     assert failed[0].classification == FAILED_OR_INCOMPLETE
 
 
-def test_upstream_s6_staleness(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    session = tmp_path / "session"
-    session.mkdir()
-    registry = tmp_path / "models"
-    _write_fake_registry(
-        registry, names={"nose_to_nose": "dyadic", "approach": "focal"}
+def _rewrite_copied_session_paths(session: Path, source: Path) -> None:
+    replacements = [
+        (str(source).replace("\\", "\\\\"), str(session).replace("\\", "\\\\")),
+        (str(source).replace("\\", "/"), str(session).replace("\\", "/")),
+        (str(source), str(session)),
+        (
+            r"\\192.114.21.31\Engelhard-Lab-Nas\Others\Saar\bsuite\test_cases\E_full_session_integration",
+            str(session),
+        ),
+        (
+            r"\\\\192.114.21.31\\Engelhard-Lab-Nas\\Others\\Saar\\bsuite\\test_cases\\E_full_session_integration",
+            str(session).replace("\\", "\\\\"),
+        ),
+    ]
+    for path in session.rglob("*"):
+        if not path.is_file() or path.suffix.lower() not in _TEXT_SUFFIXES:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        updated = text
+        for old, new in replacements:
+            updated = updated.replace(old, new)
+        if updated != text:
+            path.write_text(updated, encoding="utf-8")
+
+
+def _session_e_s7_config() -> BehavioralInferenceConfig:
+    cfg = load_behavioral_inference_config(
+        Path(__file__).resolve().parents[2]
+        / "configs"
+        / "subsystem_07"
+        / "behavioral_inference_default.yaml"
     )
-    s6 = _write_s6_run(session, n_frames=2)
-    _patch_s6_ok(monkeypatch, s6, session)
-    _patch_models_to_fakes(monkeypatch, registry)
-    config = _config(registry)
+    return replace(
+        cfg,
+        model_registry=ModelRegistrySettings(
+            root=_MODELS,
+            dyadic_subdir="dyadic/v1",
+            focal_subdir="focal/v1",
+            include_obsolete=False,
+            include_focal=True,
+        ),
+    ).validated()
+
+
+@pytest.mark.skipif(
+    not _LAB_SESSION.is_dir() or not _MODELS.is_dir(),
+    reason="E_full_session_integration fixture or lab models absent",
+)
+def test_upstream_s6_staleness(tmp_path: Path) -> None:
+    session = tmp_path / "session"
+    shutil.copytree(_LAB_SESSION, session)
+    _rewrite_copied_session_paths(session, _LAB_SESSION)
+    s6 = session / "combined_features" / _S6_ID
     published = run_behavioral_inference_publication(
         BehavioralInferenceRequest(
             session_root=session,
             s6_run_dir=s6,
-            config=config,
+            config=_session_e_s7_config(),
             selected_detectors_dyadic=["nose_to_nose"],
             selected_detectors_focal=["approach"],
             timestamp="20260101T140000",
         )
     )
     # Historical status remains completed; eligibility flips when S6 goes stale.
-    monkeypatch.setattr(
-        "behavioral_inference.runner.is_s6_run_eligible_for_downstream",
-        lambda _p: False,
-    )
-    monkeypatch.setattr(
-        "behavioral_inference.run_discovery.is_s6_run_eligible_for_downstream",
-        lambda _p: False,
-    )
+    (s6 / "dyadic_features_full.parquet").unlink()
     assert not is_s7_run_eligible_for_downstream(published.run_dir)
     meta = json.loads((published.run_dir / "run_meta.json").read_text(encoding="utf-8"))
     assert meta["status"] in (STATUS_COMPLETED, STATUS_COMPLETED_WITH_WARNINGS)

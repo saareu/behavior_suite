@@ -115,7 +115,14 @@ def load_blob_features_table(path: Path | str) -> pd.DataFrame:
                 f"Could not read blob_features.parquet: {file_path}: {exc}"
             ) from exc
 
-    frame = scoped_read_parquet(file_path, _read)
+    try:
+        frame = scoped_read_parquet(file_path, _read)
+    except BlobFeaturesError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — surface as S5 error
+        raise BlobFeaturesError(
+            f"Could not read blob_features.parquet: {file_path}: {exc}"
+        ) from exc
     missing = [name for name in BLOB_FEATURES_COLUMNS if name not in frame.columns]
     if missing:
         raise BlobFeaturesError(
