@@ -1676,8 +1676,10 @@ class ResultsPackagingPage(QWidget):
             return
         self.stage_label.setText(f"CSV export finished: {result.status}")
         self.refresh_from_state()
+        reason = self.controller.state.run_error
         self.status_message.emit(
             f"CSV export {result.status}; rows={result.n_rows}. Output: {result.job_dir}"
+            + (f" Reason: {reason}" if reason else "")
         )
         if self.controller.state.session_root is not None:
             with contextlib.suppress(ResultsPackagingUiError):
@@ -1702,10 +1704,12 @@ class ResultsPackagingPage(QWidget):
             return
         self.stage_label.setText(f"Media export finished: {result.status}")
         self.refresh_from_state()
+        reason = self.controller.state.run_error
         self.status_message.emit(
             f"Media export {result.status}; "
             f"ok={result.n_succeeded} fail={result.n_failed}. "
             f"Output: {result.job_dir}"
+            + (f" Reason: {reason}" if reason else "")
         )
         if self.controller.state.session_root is not None:
             with contextlib.suppress(ResultsPackagingUiError):
@@ -1727,8 +1731,20 @@ class ResultsPackagingPage(QWidget):
             with contextlib.suppress(ResultsPackagingUiError):
                 discovery_identity = self.controller.begin_discovery()
                 self._start_discovery_task(discovery_identity)
+        from project.operation_validation import SourceConsistencyError
+        from results_packaging.legacy_framewise_csv.contracts import (
+            LegacyFramewiseError,
+        )
+
         if isinstance(
-            exc, (ResultsPackagingUiError, ResultsPackagingError, ExportError)
+            exc,
+            (
+                ResultsPackagingUiError,
+                ResultsPackagingError,
+                ExportError,
+                LegacyFramewiseError,
+                SourceConsistencyError,
+            ),
         ):
             QMessageBox.warning(self, "Export failed", message)
             self.status_message.emit(f"S9 export failed: {message}")

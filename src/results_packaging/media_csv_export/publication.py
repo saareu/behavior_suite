@@ -15,6 +15,7 @@ import pandas as pd  # type: ignore[import-untyped]
 
 from preprocess.models import OperationProgress
 from project.file_digest import sha256_file
+from project.validation_policy import authoritative_validation_scope
 from results_packaging.contracts import (
     PROCESSING_LOG_FILENAME,
     QC_FILENAME,
@@ -72,6 +73,7 @@ from results_packaging.media_csv_export.selection import select_bouts_for_export
 from results_packaging.media_csv_export.source import (
     ExportSourcePackage,
     assert_source_unchanged,
+    authorize_export_source,
     validate_package_for_export,
 )
 from results_packaging.media_csv_export.video import encode_mp4_clip
@@ -129,13 +131,45 @@ def publish_media_export(
     """Create or resume a media export job under results_exports/."""
 
     cfg = settings.validated()
+    with authoritative_validation_scope():
+        if source.video_probe is None or source.source_video_path is None:
+            authorize_export_source(source, require_video=False)
+            raise ExportPublicationError(
+                "Media export requires a probed prepared video."
+            )
+        authorized = authorize_export_source(source, require_video=True)
+        return _publish_media_export_authorized(
+            session_root=session_root,
+            source=authorized,
+            cfg=cfg,
+            export_job_id=export_job_id,
+            timestamp=timestamp,
+            output_root=output_root,
+            progress_callback=progress_callback,
+            resume_job_dir=resume_job_dir,
+        )
+
+
+def _publish_media_export_authorized(
+    *,
+    session_root: Path,
+    source: ExportSourcePackage,
+    cfg: MediaExportSettings,
+    export_job_id: str | None,
+    timestamp: str | None,
+    output_root: Path | None,
+    progress_callback: ProgressCallback | None,
+    resume_job_dir: Path | None,
+) -> MediaExportJobResult:
     root = Path(session_root).expanduser().resolve()
     if resume_job_dir is not None:
+        job_dir = Path(resume_job_dir).expanduser().resolve()
+        _assert_retry_allowed(job_dir, source)
         return _resume_media_export(
             session_root=root,
             source=source,
             settings=cfg,
-            job_dir=Path(resume_job_dir).expanduser().resolve(),
+            job_dir=job_dir,
             progress_callback=progress_callback,
         )
 
@@ -227,7 +261,13 @@ def retry_media_export_job(
 ) -> MediaExportJobResult:
     """Resume an incomplete/failed media job without overwriting successful clips."""
 
-    path = Path(job_dir).expanduser().resolve()
+    with authoritative_validation_scope():
+        return _retry_media_export_job_authorized(
+            job_dir, progress_callback=progress_callback
+        )
+
+
+def _load_retryable_meta(path: Path) -> dict[str, Any]:
     meta = _load_json(path / RUN_META_FILENAME)
     status = meta.get("status")
     if status not in (STATUS_INCOMPLETE, STATUS_FAILED, STATUS_RUNNING):
@@ -235,6 +275,50 @@ def retry_media_export_job(
             "Media export retry is only allowed for incomplete/failed/running jobs; "
             f"got status={status!r}. Completed jobs are immutable — create a new job."
         )
+    return meta
+
+
+def _assert_retry_pins(
+    settings_raw: Mapping[str, Any], source: ExportSourcePackage
+) -> None:
+    for key, label, live in (
+        ("source_package_bouts_sha256", "behavior_bouts", source.behavior_bouts_sha256),
+        ("source_package_sync_sha256", "sync_index", source.sync_index_sha256),
+        (
+            "source_package_manifest_sha256",
+            "package_manifest",
+            source.package_manifest_sha256,
+        ),
+    ):
+        recorded = str(settings_raw.get(key) or "")
+        if recorded and recorded.lower() != live.lower():
+            raise ExportSourceError(
+                f"Cannot retry: source package {label} digest no longer matches "
+                "the digest recorded in this export job."
+            )
+
+
+def _assert_retry_allowed(path: Path, source: ExportSourcePackage) -> None:
+    _load_retryable_meta(path)
+    settings_raw = _load_yaml(path / SETTINGS_USED_FILENAME)
+    recorded_dir = settings_raw.get("source_package_dir")
+    if not recorded_dir or (
+        Path(str(recorded_dir)).expanduser().resolve() != source.package_dir
+    ):
+        raise ExportSourceError(
+            "Cannot retry: source package does not match the package recorded "
+            "in this export job."
+        )
+    _assert_retry_pins(settings_raw, source)
+
+
+def _retry_media_export_job_authorized(
+    job_dir: Path | str,
+    *,
+    progress_callback: ProgressCallback | None = None,
+) -> MediaExportJobResult:
+    path = Path(job_dir).expanduser().resolve()
+    meta = _load_retryable_meta(path)
     settings_raw = _load_yaml(path / SETTINGS_USED_FILENAME)
     settings = MediaExportSettings(
         schema_version=str(settings_raw.get("schema_version", "")),
@@ -256,12 +340,7 @@ def retry_media_export_job(
     source = validate_package_for_export(
         package_dir, require_video=True, allow_stale_source=False
     )
-    recorded_bouts = str(settings_raw.get("source_package_bouts_sha256", ""))
-    if recorded_bouts and recorded_bouts.lower() != source.behavior_bouts_sha256.lower():
-        raise ExportSourceError(
-            "Cannot retry: source package behavior_bouts digest no longer matches "
-            "the digest recorded in this export job."
-        )
+    _assert_retry_pins(settings_raw, source)
     session_root = Path(str(meta.get("session_root") or source.session_root or path.parent.parent))
     return publish_media_export(
         session_root=session_root,
@@ -285,6 +364,29 @@ def publish_csv_export(
     """Publish a CSV export job (legacy framewise default or bout table)."""
 
     cfg = settings.validated()
+    with authoritative_validation_scope():
+        authorized = authorize_export_source(source, require_video=False)
+        return _publish_csv_export_authorized(
+            session_root=session_root,
+            source=authorized,
+            cfg=cfg,
+            export_job_id=export_job_id,
+            timestamp=timestamp,
+            output_root=output_root,
+            progress_callback=progress_callback,
+        )
+
+
+def _publish_csv_export_authorized(
+    *,
+    session_root: Path,
+    source: ExportSourcePackage,
+    cfg: CsvExportSettings,
+    export_job_id: str | None,
+    timestamp: str | None,
+    output_root: Path | None,
+    progress_callback: ProgressCallback | None,
+) -> CsvExportJobResult:
     from results_packaging.legacy_framewise_csv.contracts import (
         is_legacy_framewise_profile,
     )
@@ -304,7 +406,7 @@ def publish_csv_export(
                 timestamp=timestamp,
                 export_job_id=export_job_id,
                 output_root=output_root,
-                allow_stale_source=True,
+                allow_stale_source=False,
                 pose_run_dir=(
                     Path(pose_dir).expanduser().resolve() if pose_dir else None
                 ),
@@ -392,17 +494,11 @@ def publish_csv_export(
         n_rows = int(len(table))
         assert_source_unchanged(source, require_video=False)
         status = STATUS_COMPLETED
-        _report(
-            progress_callback,
-            phase="complete",
-            message=f"CSV export completed ({n_rows} rows).",
-            completed_units=3,
-            total_units=3,
-            indeterminate=False,
-        )
     except Exception as exc:
         status = STATUS_FAILED
         error_message = str(exc)
+        csv_written = False
+        n_rows = 0
         if paths.csv_path.exists():
             with suppress(OSError):
                 paths.csv_path.unlink()
@@ -456,6 +552,15 @@ def publish_csv_export(
         ),
     )
     write_yaml(paths.settings_used, {**settings_snapshot, "status": status})
+    if status == STATUS_COMPLETED:
+        _report(
+            progress_callback,
+            phase="complete",
+            message=f"CSV export completed ({n_rows} rows).",
+            completed_units=3,
+            total_units=3,
+            indeterminate=False,
+        )
     paths.processing_log.write_text(
         "\n".join(
             [
@@ -565,6 +670,7 @@ def _encode_media_batch(
     assert source.source_video_path is not None
     total = int(len(clip_index))
     hard_error: str | None = None
+    revalidation_failed = False
     try:
         for i, idx in enumerate(list(clip_index.index)):
             row = clip_index.loc[idx]
@@ -640,14 +746,29 @@ def _encode_media_batch(
             # Persist ledger after each clip for crash resilience.
             atomic_parquet_write(paths.clip_index, clip_index)
 
-        assert_source_unchanged(source, require_video=True)
+        try:
+            assert_source_unchanged(source, require_video=True)
+        except Exception as exc:
+            hard_error = str(exc)
+            revalidation_failed = True
+            atomic_parquet_write(paths.clip_index, clip_index)
     except Exception as exc:
-        hard_error = str(exc)
+        # An aborted batch never reached a successful completion revalidation.
+        hard_error = hard_error if revalidation_failed else str(exc)
+        revalidation_failed = True
         atomic_parquet_write(paths.clip_index, clip_index)
 
     counts = _count_encode_statuses(clip_index)
     error_message: str | None = None
-    if hard_error and counts["n_succeeded"] == 0 and counts["n_skipped"] == 0:
+    if revalidation_failed:
+        # Failed live revalidation cannot seal a newly successful export.
+        final_status = (
+            STATUS_FAILED
+            if counts["n_succeeded"] == 0 and counts["n_skipped"] == 0
+            else STATUS_INCOMPLETE
+        )
+        error_message = hard_error
+    elif hard_error and counts["n_succeeded"] == 0 and counts["n_skipped"] == 0:
         final_status = STATUS_FAILED
         error_message = hard_error
     elif counts["n_failed"] > 0 or counts["n_pending"] > 0:

@@ -363,7 +363,7 @@ def test_stale_package_rejected_for_new_export_by_default(tmp_path: Path):
                     timestamp="20260101T000021",
                 )
             )
-        # Historical inspection / deferred archival may still open with override.
+        # Historical inspection may still open with override.
         source = validate_package_for_export(
             info["package_dir"],
             require_video=False,

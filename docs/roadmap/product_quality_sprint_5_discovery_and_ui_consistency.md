@@ -7,26 +7,31 @@ including B.1–B.4, is **accepted and integrated**.
 Increment C.0 (system-wide scientific validation safety audit) is **accepted**.
 Increment C.1 (S7/S8 authoritative execution and publication), including the
 publication-seal correction, is **accepted and integrated**.
-Increment C.5 (scientific output-integrity audit) is **planned and not
-started**. Increments C.2–C.4 and D–F are not started. Sprint 5 is **not**
+Increment C.2a (S9 export and legacy CSV scientific authorization) is
+**accepted and integrated**. Increment C.2b (S10 scientific authorization) is
+the **next planned increment** and is not started. Increment C.5
+(scientific output-integrity audit) is **planned and not started**.
+Increments C.2c, C.3, C.4, and D–F are not started. Sprint 5 is **not**
 complete.  
-**Date:** 2026-12-29  
+**Date:** 2026-12-30  
 **Baseline (Phase 0 / Increment A):** `d087f1c150cc9d3245820d8003ba24d49e2e961a`  
 **Baseline (Increment B):** `e1c79554fa696124e17f51099b6913b6c8553a0b`  
 **Baseline (Increment C.0 / C.1):** `f8b46ad8c578f3e292f707c178333247780c866c`  
+**Baseline (Increment C.2a integration):** `9e44c2ff2f454953091710b19f3f579195fe3ce9`  
 **Scope:** Discovery cost reduction and cross-subsystem UI consistency (original
 post-C3 P2 package), plus the accepted C.0 scientific-authorization sequence.  
 **Authority:** Phase 0 Architecture, Performance and UI Consistency Audit
 accepted; Increment A authorized, verified, and integrated; Increment B
 including B.1–B.4 accepted and integrated; Increment C.0 accepted; Increment
-C.1 accepted and integrated under the revised sequence below. Increment C.5
-is planned and not started.  
+C.1 accepted and integrated under the revised sequence below. Increment C.2a
+is accepted and integrated. Increment C.2b is the next planned increment.
+Increment C.5 is planned and not started.  
 **Related:** [`active_development_priority.md`](active_development_priority.md),
 [`product_quality_sprint_5_increment_b_architecture.md`](product_quality_sprint_5_increment_b_architecture.md),
 [`product_quality_sprint_4_workflow_continuity.md`](product_quality_sprint_4_workflow_continuity.md),
 [`product_quality_sprint_1_async_discovery.md`](product_quality_sprint_1_async_discovery.md).
 
-Do **not** begin Increments C.2–C.5 or D–F from this document.
+Do **not** begin Increments C.2b, C.2c, C.3–C.5, or D–F from this document.
 Do **not** mark Sprint 5 complete.
 Do **not** mark the S10 Bulk Review MVP complete.
 
@@ -45,7 +50,7 @@ source-selection contracts.
 These decisions authorize Sprint 5 and bind Increments A and B. Increment C.0
 accepted a revised scientific-authorization sequence. Increment C.1 is
 accepted separately. These original decisions do not authorize Increments
-C.2–C.5 or D–F.
+C.2a–C.5 or D–F. C.2a was authorized, accepted, and integrated separately.
 
 1. Preserve authoritative scientific validation, provenance, and dependency
    checks.
@@ -81,7 +86,10 @@ C.2–C.5 or D–F.
 | B | S9 candidate listing vs selected-source validation; memoization audit before cache expansion | **Accepted and integrated** (including B.1–B.4) |
 | C.0 | System-wide scientific validation safety audit | **Accepted** |
 | C.1 | S7/S8 authoritative execution and publication | **Accepted and integrated** |
-| C.2 | S9 exports, S10, Overlay and PI authorization | Not started |
+| C.2 | S9 exports, S10, Overlay and PI authorization | Subdivided into C.2a/C.2b/C.2c |
+| C.2a | S9 exports and legacy CSV scientific authorization | **Accepted and integrated** |
+| C.2b | S10 scientific authorization | **Next planned; not started** |
+| C.2c | Overlay and PI authorization | Not started |
 | C.3 | S6 execution and digest freshness | Not started |
 | C.4 | Cross-session identity and legacy compatibility | Not started |
 | C.5 | Scientific output-integrity audit | **Planned; not started** |
@@ -313,6 +321,31 @@ Recorded process outcomes:
 - Known Qt native teardown aborts remain disclosed and are not classified as
   passed.
 
+### Increment C.2a — S9 export and legacy CSV authorization
+
+C.2a authorizes existing S9 CSV, media, and legacy framewise export paths.
+Execution and completion use Increment B authoritative scopes and the C.1
+publication order. Valid Session E exports matched the pre-C.2a scientific
+hashes.
+
+**Stale-source export policy.** Every new or retried S9 CSV, media, and legacy
+framewise export requires current authoritative eligibility, including direct
+publication and headless entry points. `allow_stale_source=True` cannot
+authorize export creation. Historical discovery and inspection keep their
+stale-source support. Archival export from stale packages remains deferred.
+
+**Prepared-video concurrency.** Media export decodes the live prepared video.
+Identity is checked at execution and again before completion, so a replacement
+that is restored in between is not detected, and the fingerprint-only path
+cannot detect a replacement that preserves size and mtime.
+
+Architecture, audit, and verification:
+[`product_quality_sprint_5_increment_c2a_architecture.md`](product_quality_sprint_5_increment_c2a_architecture.md).
+
+**Increment C.2a status: accepted and integrated** against baseline
+`9e44c2ff2f454953091710b19f3f579195fe3ce9`. C.2b is the next planned
+increment. C.2b and C.2c are not started.
+
 Increment C.5, the scientific output-integrity audit, is planned and was not
 started.
 
@@ -371,7 +404,7 @@ evidence, and recorded test process exit codes.
 
 ## Explicit non-goals
 
-- Beginning Increments C.2–C.5 or D–F.
+- Beginning Increments C.2b, C.2c, C.3–C.5, or D–F.
 - Expanding process-local cache use beyond the Increment B operation-scoped
   reuse already accepted.
 - Persistent or TTL scientific eligibility caches.

@@ -24,6 +24,7 @@ from results_packaging.legacy_framewise_csv.contracts import (
     BEHAVIOR_MAPPING_PREPARED_NEAREST_DENSE,
     EXPORT_MANIFEST_SCHEMA_VERSION_V2,
 )
+from results_packaging.publication import is_s9_run_eligible_for_downstream
 
 E_SESSION = Path(__file__).resolve().parents[2] / "test_cases" / "E_full_session_integration"
 
@@ -38,7 +39,9 @@ def _find_package(session: Path) -> Path | None:
         reverse=True,
     )
     for path in candidates:
-        if (path / "sync_index.parquet").is_file():
+        if (path / "sync_index.parquet").is_file() and is_s9_run_eligible_for_downstream(
+            path
+        ):
             return path
     return None
 
@@ -47,7 +50,7 @@ def _find_package(session: Path) -> Path | None:
 def test_e_session_v2_prepared_frame_export(tmp_path: Path):
     package = _find_package(E_SESSION)
     if package is None:
-        pytest.skip("No S9 package with sync_index in E-session")
+        pytest.skip("No currently eligible S9 package with sync_index in E-session")
 
     result = run_legacy_framewise_csv_export(
         LegacyFramewiseExportRequest(
@@ -57,7 +60,6 @@ def test_e_session_v2_prepared_frame_export(tmp_path: Path):
             format_profile=LEGACY_FRAMEWISE_V2_PROFILE_ID,
             timestamp="e_session_v2_test",
             output_root=tmp_path / "exports",
-            allow_stale_source=True,
         )
     )
     assert result.success, result.error_message
@@ -129,7 +131,7 @@ def test_e_session_v1_still_dense_domain(tmp_path: Path):
 
     package = _find_package(E_SESSION)
     if package is None:
-        pytest.skip("No S9 package with sync_index in E-session")
+        pytest.skip("No currently eligible S9 package with sync_index in E-session")
     sync = pd.read_parquet(package / "sync_index.parquet")
     n_dense = int(len(sync))
     result = run_legacy_framewise_csv_export(
@@ -140,7 +142,6 @@ def test_e_session_v1_still_dense_domain(tmp_path: Path):
             format_profile=LEGACY_FRAMEWISE_PROFILE_ID,
             timestamp="e_session_v1_regress",
             output_root=tmp_path / "exports_v1",
-            allow_stale_source=True,
         )
     )
     assert result.success, result.error_message

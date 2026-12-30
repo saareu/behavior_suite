@@ -74,6 +74,20 @@ def write_yaml(path: Path | str, payload: dict[str, Any]) -> Path:
 
 def load_json_object(path: Path | str) -> dict[str, Any]:
     file_path = Path(path).expanduser().resolve()
+    from project.validation_policy import authoritative_validation_active
+
+    if authoritative_validation_active():
+        from project.operation_validation import load_json_object_cached
+
+        payload = load_json_object_cached(file_path)
+        if payload is None:
+            if not file_path.is_file():
+                raise PublicationError(f"JSON artifact missing: {file_path}")
+            raise PublicationError(
+                f"Could not read JSON artifact {file_path}: "
+                "authoritative snapshot is missing or malformed"
+            )
+        return payload
     if not file_path.is_file():
         raise PublicationError(f"JSON artifact missing: {file_path}")
     try:

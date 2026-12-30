@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from preprocess.models import OperationProgress
+from project.validation_policy import authoritative_validation_scope
 from results_packaging.legacy_framewise_csv.config import LegacyFramewiseExportSettings
 from results_packaging.legacy_framewise_csv.contracts import (
     BEHAVIOR_SOURCE_AUTOMATED,
@@ -14,15 +15,19 @@ from results_packaging.legacy_framewise_csv.contracts import (
     DEFAULT_CSV_FORMAT_PROFILE,
     LEGACY_FRAMEWISE_PROFILE_ID,
     LEGACY_FRAMEWISE_V2_PROFILE_ID,
+    LegacyFramewiseEligibilityError,
     LegacyFramewiseError,
     is_legacy_framewise_profile,
 )
-from results_packaging.legacy_framewise_csv.publication import publish_legacy_framewise_csv
+from results_packaging.legacy_framewise_csv.publication import (
+    _publish_authorized_legacy_framewise_csv,
+)
 from results_packaging.legacy_framewise_csv.source import (
     resolve_automated_legacy_framewise_source,
     resolve_reviewed_legacy_framewise_source,
 )
 from results_packaging.media_csv_export.results import CsvExportJobResult
+from results_packaging.media_csv_export.source import explain_refused_stale_override
 
 ProgressCallback = Callable[[OperationProgress], None]
 
@@ -38,6 +43,7 @@ class LegacyFramewiseExportRequest:
     timestamp: str | None = None
     export_job_id: str | None = None
     output_root: Path | None = None
+    # Retained for call compatibility. Creation always requires eligibility.
     allow_stale_source: bool = False
     # V1: explicit S4 run when S6→S4 lineage unavailable.
     # V2: explicit accepted S3 run when S6→S4→source_s3 lineage unavailable.
@@ -51,6 +57,16 @@ def run_legacy_framewise_csv_export(
 ) -> CsvExportJobResult:
     """Publish a legacy framewise CSV from automated S8 or published S10."""
 
+    with authoritative_validation_scope():
+        return _run_legacy_framewise_csv_export_authorized(
+            request, progress_callback=progress_callback
+        )
+
+
+def _run_legacy_framewise_csv_export_authorized(
+    request: LegacyFramewiseExportRequest,
+    progress_callback: ProgressCallback | None = None,
+) -> CsvExportJobResult:
     profile = _resolve_format_profile(request)
     settings = (
         request.settings.validated()
@@ -77,30 +93,34 @@ def run_legacy_framewise_csv_export(
             raise LegacyFramewiseError(
                 "Automated export must not receive review_run_dir."
             )
-        source = resolve_automated_legacy_framewise_source(
-            session_root=session_root,
-            package_dir=request.package_dir,
-            allow_stale_source=request.allow_stale_source,
-            pose_run_dir=request.pose_run_dir,
-            format_profile=profile,
-        )
+        with explain_refused_stale_override(request.allow_stale_source):
+            source = resolve_automated_legacy_framewise_source(
+                session_root=session_root,
+                package_dir=request.package_dir,
+                allow_stale_source=False,
+                pose_run_dir=request.pose_run_dir,
+                format_profile=profile,
+            )
     elif kind == BEHAVIOR_SOURCE_REVIEWED:
         if request.review_run_dir is None:
             raise LegacyFramewiseError(
                 f"Reviewed {profile} export requires review_run_dir."
             )
-        source = resolve_reviewed_legacy_framewise_source(
-            session_root=session_root,
-            review_run_dir=request.review_run_dir,
-            package_dir=request.package_dir,
-            allow_stale_source=request.allow_stale_source,
-            pose_run_dir=request.pose_run_dir,
-            format_profile=profile,
-        )
+        with explain_refused_stale_override(
+            request.allow_stale_source, LegacyFramewiseEligibilityError
+        ):
+            source = resolve_reviewed_legacy_framewise_source(
+                session_root=session_root,
+                review_run_dir=request.review_run_dir,
+                package_dir=request.package_dir,
+                allow_stale_source=False,
+                pose_run_dir=request.pose_run_dir,
+                format_profile=profile,
+            )
     else:
         raise LegacyFramewiseError(f"Unsupported behavior_source_kind {kind!r}.")
 
-    return publish_legacy_framewise_csv(
+    return _publish_authorized_legacy_framewise_csv(
         source=source,
         settings_snapshot=settings.to_settings_dict(),
         format_profile=profile,
@@ -108,6 +128,7 @@ def run_legacy_framewise_csv_export(
         timestamp=request.timestamp,
         output_root=request.output_root,
         progress_callback=progress_callback,
+        pose_run_dir=request.pose_run_dir,
     )
 
 

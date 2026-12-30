@@ -126,8 +126,21 @@ def load_tracked_pose_table(tracked_pose_path: Path | str) -> pd.DataFrame:
     path = Path(tracked_pose_path).expanduser().resolve()
     if not path.is_file():
         raise PoseFinalizationError(f"tracked_pose.parquet is missing: {path}")
+
+    def _read() -> pd.DataFrame:
+        try:
+            return pd.read_parquet(path)
+        except Exception as exc:  # noqa: BLE001 — surface as S4 error
+            raise PoseFinalizationError(
+                f"Could not read tracked_pose.parquet: {path}: {exc}"
+            ) from exc
+
     try:
-        frame = pd.read_parquet(path)
+        from project.operation_validation import scoped_read_parquet
+
+        frame = scoped_read_parquet(path, _read)
+    except PoseFinalizationError:
+        raise
     except Exception as exc:  # noqa: BLE001 — surface as S4 error
         raise PoseFinalizationError(
             f"Could not read tracked_pose.parquet: {path}: {exc}"

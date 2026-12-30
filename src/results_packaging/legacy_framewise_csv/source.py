@@ -31,6 +31,8 @@ from pose_finalization.runner import (
 )
 from preprocess.sync_writer import load_prepared_sync_npz
 from project.file_digest import sha256_file
+from project.operation_validation import scoped_read_parquet
+from project.validation_policy import authoritative_validation_scope
 from results_packaging.legacy_framewise_csv.contracts import (
     BEHAVIOR_MAPPING_PREPARED_NEAREST_DENSE,
     BEHAVIOR_SOURCE_AUTOMATED,
@@ -222,7 +224,7 @@ def _assemble_from_package(
     sync_path = package.package_dir / "sync_index.parquet"
     if not sync_path.is_file():
         raise LegacyFramewiseEligibilityError(f"sync_index.parquet missing: {sync_path}")
-    sync = pd.read_parquet(sync_path)
+    sync = scoped_read_parquet(sync_path, lambda: pd.read_parquet(sync_path))
     try:
         validate_sync_index(sync)
     except Exception as exc:  # noqa: BLE001 - surface as eligibility
@@ -239,7 +241,9 @@ def _assemble_from_package(
         raise LegacyFramewiseEligibilityError(
             f"behavior states parquet missing: {behavior_states_path}"
         )
-    states = pd.read_parquet(behavior_states_path)
+    states = scoped_read_parquet(
+        behavior_states_path, lambda: pd.read_parquet(behavior_states_path)
+    )
 
     warnings: list[str] = []
     if package.stale_warning:
@@ -447,7 +451,7 @@ def _require_s8_states_path(package: ExportSourcePackage) -> Path:
 
     manifest_path = package.package_dir / "package_manifest.json"
     if manifest_path.is_file():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest = _read_json_object(manifest_path)
         source_refs = manifest.get("source_references") or {}
         s8 = source_refs.get("source_s8") or {}
         candidate = s8.get("behavior_states")
@@ -754,6 +758,12 @@ def list_accepted_s3_run_candidates(
 
 
 def _read_json_object(path: Path) -> dict[str, Any]:
+    from project.operation_validation import load_json_object_cached
+    from project.validation_policy import authoritative_validation_active
+
+    if authoritative_validation_active():
+        payload = load_json_object_cached(path)
+        return payload if isinstance(payload, dict) else {}
     if not path.is_file():
         return {}
     try:
@@ -773,9 +783,8 @@ def _lineage_s3_from_package(package: ExportSourcePackage) -> dict[str, Any] | N
     meta_path = s4_dir / RUN_META_FILENAME
     if not meta_path.is_file():
         return None
-    try:
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    meta = _read_json_object(meta_path)
+    if not meta:
         return None
     source_s3 = meta.get("source_s3") or {}
     if not isinstance(source_s3, dict) or not source_s3.get("run_dir"):
@@ -834,7 +843,7 @@ def _lineage_s4_from_package(package: ExportSourcePackage) -> dict[str, Any] | N
     meta_path = s6_dir / "run_meta.json"
     if not meta_path.is_file():
         return None
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta = _read_json_object(meta_path)
     source_s4 = meta.get("source_s4") or {}
     if not isinstance(source_s4, dict) or not source_s4.get("run_dir"):
         return None
@@ -879,7 +888,7 @@ def _load_and_validate_pose_run(
         ) from exc
 
     meta_path = run_dir / RUN_META_FILENAME
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta = _read_json_object(meta_path)
     pose_path = (run_dir / FINAL_POSE_FILENAME).resolve()
     if expected_path is not None:
         expected_resolved = expected_path.expanduser().resolve()
@@ -916,7 +925,7 @@ def _load_and_validate_pose_run(
                 f"{meta_root} vs {root}"
             )
 
-    table = pd.read_parquet(pose_path)
+    table = scoped_read_parquet(pose_path, lambda: pd.read_parquet(pose_path))
     if require_independent_pose_timing:
         alignment = _validate_pose_schema_for_independent_timing(table)
         alignment["independent_timing"] = True
@@ -1387,3 +1396,129 @@ def _validate_pose_alignment(
         "timeline_match": True,
         "schema_ok": True,
     }
+
+
+def authorize_legacy_framewise_source(
+    source: LegacyFramewiseSource,
+    *,
+    pose_run_dir: Path | str | None = None,
+) -> LegacyFramewiseSource:
+    """Return strictly authorized inputs for direct legacy CSV publication.
+
+    The supplied snapshot only pins identity. Publication consumes the inputs
+    resolved inside the active authoritative scope.
+    """
+
+    with authoritative_validation_scope():
+        return _resolve_pinned_source(source, pose_run_dir=pose_run_dir)
+
+
+def revalidate_legacy_framewise_source_before_seal(
+    source: LegacyFramewiseSource,
+    *,
+    pose_run_dir: Path | str | None = None,
+) -> None:
+    """Fresh live revalidation of pinned legacy CSV sources before completion."""
+
+    with authoritative_validation_scope(fresh=True):
+        _resolve_pinned_source(source, pose_run_dir=pose_run_dir)
+
+
+def _resolve_pinned_source(
+    source: LegacyFramewiseSource,
+    *,
+    pose_run_dir: Path | str | None,
+) -> LegacyFramewiseSource:
+    is_v2 = source.format_profile == LEGACY_FRAMEWISE_V2_PROFILE_ID
+    if pose_run_dir is None:
+        # Recover an explicit pin carried by a directly supplied snapshot.
+        if is_v2 and source.s3_selection_mode == "explicit":
+            pose_run_dir = source.s3_run_dir
+        elif not is_v2 and source.pose_selection_mode == "explicit":
+            pose_run_dir = source.pose_run_dir
+
+    if source.behavior_source_kind == BEHAVIOR_SOURCE_REVIEWED:
+        if source.review_run_dir is None:
+            raise LegacyFramewiseEligibilityError(
+                "Reviewed export is missing review_run_dir at completion."
+            )
+        live = resolve_reviewed_legacy_framewise_source(
+            session_root=source.session_root,
+            review_run_dir=source.review_run_dir,
+            package_dir=source.package_dir,
+            allow_stale_source=False,
+            pose_run_dir=pose_run_dir,
+            format_profile=source.format_profile,
+        )
+    elif source.behavior_source_kind == BEHAVIOR_SOURCE_AUTOMATED:
+        if source.review_run_dir is not None or source.review_run_id is not None:
+            raise LegacyFramewiseSourceError(
+                "Automated export source must not carry a review identity."
+            )
+        live = resolve_automated_legacy_framewise_source(
+            session_root=source.session_root,
+            package_dir=source.package_dir,
+            allow_stale_source=False,
+            pose_run_dir=pose_run_dir,
+            format_profile=source.format_profile,
+        )
+    else:
+        raise LegacyFramewiseSourceError(
+            f"Unsupported behavior_source_kind {source.behavior_source_kind!r}."
+        )
+
+    for label, current, pinned in (
+        ("S9 package", live.package_run_id, source.package_run_id),
+        ("S10 review", live.review_run_id, source.review_run_id),
+        ("behavior_states path", live.behavior_states_path, source.behavior_states_path),
+    ):
+        if current != pinned:
+            raise LegacyFramewiseSourceError(
+                f"{label} identity changed since export started."
+            )
+    _assert_digest_match("sync_index", live.sync_index_sha256, source.sync_index_sha256)
+    _assert_digest_match(
+        "behavior_states",
+        live.behavior_states_sha256,
+        source.behavior_states_sha256,
+    )
+    _assert_digest_match(
+        "package_manifest",
+        live.package_manifest_sha256,
+        source.package_manifest_sha256,
+    )
+    if is_v2:
+        if live.s3_run_id != source.s3_run_id:
+            raise LegacyFramewiseSourceError(
+                "Accepted S3 identity changed since export started."
+            )
+        _assert_digest_match(
+            "tracked_pose", live.tracked_pose_sha256, source.tracked_pose_sha256
+        )
+        _assert_digest_match(
+            "prepared_sync",
+            live.prepared_sync_sha256,
+            source.prepared_sync_sha256,
+        )
+    else:
+        if live.pose_run_id != source.pose_run_id:
+            raise LegacyFramewiseSourceError(
+                "S4 pose identity changed since export started."
+            )
+        _assert_digest_match(
+            "final_pose", live.final_pose_sha256, source.final_pose_sha256
+        )
+    return live
+
+
+def _assert_digest_match(
+    label: str, live: str | None, recorded: str | None
+) -> None:
+    if live is None or recorded is None:
+        raise LegacyFramewiseSourceError(
+            f"Cannot compare {label} digest at export completion."
+        )
+    if live.lower() != recorded.lower():
+        raise LegacyFramewiseSourceError(
+            f"{label} digest changed since export started."
+        )

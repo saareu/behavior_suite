@@ -11,6 +11,7 @@ from typing import Any
 
 from preprocess.models import OperationProgress
 from project.file_digest import sha256_file
+from project.validation_policy import authoritative_validation_scope
 from results_packaging.contracts import (
     PROCESSING_LOG_FILENAME,
     QC_FILENAME,
@@ -50,7 +51,11 @@ from results_packaging.legacy_framewise_csv.contracts import (
     LegacyFramewiseError,
     is_legacy_framewise_profile,
 )
-from results_packaging.legacy_framewise_csv.source import LegacyFramewiseSource
+from results_packaging.legacy_framewise_csv.source import (
+    LegacyFramewiseSource,
+    authorize_legacy_framewise_source,
+    revalidate_legacy_framewise_source_before_seal,
+)
 from results_packaging.legacy_framewise_csv.writer import (
     validate_legacy_framewise_csv_bytes,
     write_legacy_framewise_csv,
@@ -103,12 +108,57 @@ def publish_legacy_framewise_csv(
     timestamp: str | None = None,
     output_root: Path | None = None,
     progress_callback: ProgressCallback | None = None,
+    pose_run_dir: Path | None = None,
 ) -> CsvExportJobResult:
-    """Write one immutable legacy framewise CSV export job (v1 or v2)."""
+    """Write one immutable legacy framewise CSV export job (v1 or v2).
 
+    The supplied source is re-resolved under current authoritative eligibility
+    before any job is created.
+    """
+
+    profile = _require_profile(source, format_profile)
+    with authoritative_validation_scope():
+        authorized = authorize_legacy_framewise_source(
+            source, pose_run_dir=pose_run_dir
+        )
+        return _publish_authorized_legacy_framewise_csv(
+            source=authorized,
+            settings_snapshot=settings_snapshot,
+            format_profile=profile,
+            export_job_id=export_job_id,
+            timestamp=timestamp,
+            output_root=output_root,
+            progress_callback=progress_callback,
+            pose_run_dir=pose_run_dir,
+        )
+
+
+def _require_profile(source: LegacyFramewiseSource, format_profile: str) -> str:
     profile = str(format_profile or source.format_profile).strip()
     if not is_legacy_framewise_profile(profile):
         raise LegacyFramewiseError(f"Unsupported format_profile {profile!r}.")
+    if profile != source.format_profile:
+        raise LegacyFramewiseError(
+            f"format_profile {profile!r} disagrees with the resolved source "
+            f"profile {source.format_profile!r}."
+        )
+    return profile
+
+
+def _publish_authorized_legacy_framewise_csv(
+    *,
+    source: LegacyFramewiseSource,
+    settings_snapshot: dict[str, Any],
+    format_profile: str,
+    export_job_id: str | None = None,
+    timestamp: str | None = None,
+    output_root: Path | None = None,
+    progress_callback: ProgressCallback | None = None,
+    pose_run_dir: Path | None = None,
+) -> CsvExportJobResult:
+    """Publish a source strictly resolved in the active authoritative scope."""
+
+    profile = _require_profile(source, format_profile)
     if profile == LEGACY_FRAMEWISE_V2_PROFILE_ID:
         return _publish_v2(
             source=source,
@@ -117,6 +167,7 @@ def publish_legacy_framewise_csv(
             timestamp=timestamp,
             output_root=output_root,
             progress_callback=progress_callback,
+            pose_run_dir=pose_run_dir,
         )
     return _publish_v1(
         source=source,
@@ -125,6 +176,7 @@ def publish_legacy_framewise_csv(
         timestamp=timestamp,
         output_root=output_root,
         progress_callback=progress_callback,
+        pose_run_dir=pose_run_dir,
     )
 
 
@@ -136,6 +188,7 @@ def _publish_v1(
     timestamp: str | None,
     output_root: Path | None,
     progress_callback: ProgressCallback | None,
+    pose_run_dir: Path | None = None,
 ) -> CsvExportJobResult:
     root = source.session_root
     ts = _sanitize_timestamp(timestamp or _now_timestamp())
@@ -242,18 +295,16 @@ def _publish_v1(
             )
         csv_written = True
         n_rows = int(built.n_rows)
-        status = STATUS_COMPLETED
-        _report(
-            progress_callback,
-            phase="complete",
-            message=f"legacy_framewise_v1 export completed ({n_rows} rows).",
-            completed_units=3,
-            total_units=3,
-            indeterminate=False,
+        revalidate_legacy_framewise_source_before_seal(
+            source,
+            pose_run_dir=pose_run_dir,
         )
+        status = STATUS_COMPLETED
     except Exception as exc:
         status = STATUS_FAILED
         error_message = str(exc)
+        csv_written = False
+        n_rows = 0
         if paths.csv_path.exists():
             with contextlib.suppress(OSError):
                 paths.csv_path.unlink()
@@ -355,6 +406,15 @@ def _publish_v1(
         ),
     )
     write_yaml(paths.settings_used, {**snapshot, "status": status})
+    if status == STATUS_COMPLETED:
+        _report(
+            progress_callback,
+            phase="complete",
+            message=f"legacy_framewise_v1 export completed ({n_rows} rows).",
+            completed_units=3,
+            total_units=3,
+            indeterminate=False,
+        )
     paths.processing_log.write_text(
         "\n".join(
             [
@@ -405,6 +465,7 @@ def _publish_v2(
     timestamp: str | None,
     output_root: Path | None,
     progress_callback: ProgressCallback | None,
+    pose_run_dir: Path | None = None,
 ) -> CsvExportJobResult:
     if (
         source.prepared_frame_idx is None
@@ -557,20 +618,18 @@ def _publish_v2(
             )
         alignment_sha = sha256_file(paths.alignment_path)
         alignment_written = True
-        status = STATUS_COMPLETED
-        _report(
-            progress_callback,
-            phase="complete",
-            message=(
-                f"legacy_framewise_v2 export completed ({n_rows} prepared-frame rows)."
-            ),
-            completed_units=4,
-            total_units=4,
-            indeterminate=False,
+        revalidate_legacy_framewise_source_before_seal(
+            source,
+            pose_run_dir=pose_run_dir,
         )
+        status = STATUS_COMPLETED
     except Exception as exc:
         status = STATUS_FAILED
         error_message = str(exc)
+        csv_written = False
+        alignment_written = False
+        alignment_sha = None
+        n_rows = 0
         if paths.csv_path.exists():
             with contextlib.suppress(OSError):
                 paths.csv_path.unlink()
@@ -749,6 +808,17 @@ def _publish_v2(
         ),
     )
     write_yaml(paths.settings_used, {**snapshot, "status": status})
+    if status == STATUS_COMPLETED:
+        _report(
+            progress_callback,
+            phase="complete",
+            message=(
+                f"legacy_framewise_v2 export completed ({n_rows} prepared-frame rows)."
+            ),
+            completed_units=4,
+            total_units=4,
+            indeterminate=False,
+        )
     paths.processing_log.write_text(
         "\n".join(
             [

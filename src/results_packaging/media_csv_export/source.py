@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -10,8 +11,9 @@ from typing import Any
 import pandas as pd  # type: ignore[import-untyped]
 
 from project.file_digest import sha256_file
-from project.operation_validation import operation_reuse
+from project.operation_validation import operation_reuse, scoped_read_parquet
 from project.validation_memo import artifact_fingerprint
+from project.validation_policy import authoritative_validation_scope
 from results_packaging.contracts import (
     BEHAVIOR_BOUTS_FILENAME,
     PACKAGE_MANIFEST_FILENAME,
@@ -59,6 +61,28 @@ class ExportSourcePackage:
     currently_eligible: bool
     stale_warning: str | None
     video_probe: VideoProbe | None
+    # Policy used to open this snapshot. S9 export creation never honors it.
+    allow_stale_source: bool = False
+
+
+STALE_EXPORT_REFUSAL = (
+    "allow_stale_source=True cannot authorize a new scientific export; "
+    "current authoritative eligibility is required."
+)
+
+
+@contextmanager
+def explain_refused_stale_override(
+    requested: bool, *error_types: type[Exception]
+) -> Iterator[None]:
+    """Explain a refused override while preserving the source failure reason."""
+
+    try:
+        yield
+    except Exception as exc:
+        if not requested or not isinstance(exc, (ExportSourceError, *error_types)):
+            raise
+        raise type(exc)(f"{exc} {STALE_EXPORT_REFUSAL}") from exc
 
 
 def validate_package_for_export(
@@ -69,12 +93,18 @@ def validate_package_for_export(
 ) -> ExportSourcePackage:
     """Validate a completed S9 package for media/CSV export.
 
-    MVP policy: normal create/retry exports require a **currently eligible**
-    S9 package (``allow_stale_source=False`` by default). Do not silently
-    export from stale packages or substitute another package/video. Historical
-    job inspection may pass ``allow_stale_source=True`` to reopen completed
-    exports without mutating them. Explicit archival export from stale
-    packages is deferred. Missing prepared video still blocks media exports.
+    Create/retry exports require a **currently eligible** S9 package
+    (``allow_stale_source=False``). Do not silently export from stale packages
+    or substitute another package/video. Historical job inspection may pass
+    ``allow_stale_source=True`` to reopen completed exports without mutating
+    them. S9 export creation and retry never honor that override. Explicit
+    archival export from stale packages is deferred. Missing prepared video
+    still blocks media exports.
+
+    Discovery and historical inspection may reuse process-local summaries.
+    Scientific export execution must call this inside a fresh
+    ``authoritative_validation_scope`` so historical eligibility cannot
+    authorize a new export.
     """
 
     run_dir = Path(package_dir).expanduser().resolve()
@@ -200,7 +230,7 @@ def _validate_package_for_export_uncached(
 
     session_root_text = _optional_text(meta.get("session_root"))
     package_run_id = _optional_text(meta.get("run_id")) or run_dir.name
-    bouts = pd.read_parquet(bouts_path)
+    bouts = scoped_read_parquet(bouts_path, lambda: pd.read_parquet(bouts_path))
     fingerprint_raw = source_video.get("fingerprint")
     source_video_fingerprint: list[Any] | None
     if isinstance(fingerprint_raw, list):
@@ -239,7 +269,42 @@ def _validate_package_for_export_uncached(
         currently_eligible=currently_eligible,
         stale_warning=stale_warning,
         video_probe=video_probe,
+        allow_stale_source=bool(allow_stale_source),
     )
+
+
+def authorize_export_source(
+    source: ExportSourcePackage,
+    *,
+    require_video: bool,
+) -> ExportSourcePackage:
+    """Return the strictly authorized source for a new or resumed S9 export.
+
+    The supplied snapshot only pins identity. Publication consumes the source
+    validated inside the active authoritative scope, so a snapshot opened for
+    historical inspection cannot authorize or feed an export.
+    """
+
+    with (
+        authoritative_validation_scope(),
+        explain_refused_stale_override(source.allow_stale_source),
+    ):
+        live = validate_package_for_export(
+            source.package_dir,
+            require_video=require_video,
+            allow_stale_source=False,
+        )
+        if not live.currently_eligible:
+            raise ExportSourceError(
+                "S9 package is not currently eligible for export."
+            )
+        if not source.currently_eligible or source.stale_warning:
+            raise ExportSourceError(
+                "S9 package snapshot was opened while not currently eligible for "
+                f"export: {source.stale_warning or 'stale source'}"
+            )
+        _assert_same_source(source, live, require_video=require_video)
+        return live
 
 
 def assert_source_unchanged(
@@ -247,13 +312,34 @@ def assert_source_unchanged(
     *,
     require_video: bool,
 ) -> None:
-    """Re-check digests before finalize / retry."""
+    """Re-check live package evidence against the execution snapshot.
 
-    live = validate_package_for_export(
-        source.package_dir,
-        require_video=require_video,
-        allow_stale_source=True,
-    )
+    Revalidation runs in an independent fresh authoritative scope immediately
+    before the completion seal. S9 export publication passes only strictly
+    authorized sources, so current eligibility is always required there. The
+    recorded policy is followed only for the overlay caller (Increment C.2c).
+    """
+
+    stale = bool(source.allow_stale_source)
+    with authoritative_validation_scope(fresh=True):
+        live = validate_package_for_export(
+            source.package_dir,
+            require_video=require_video,
+            allow_stale_source=stale,
+        )
+        if not stale and not live.currently_eligible:
+            raise ExportSourceError(
+                "S9 package is no longer currently eligible at export completion."
+            )
+        _assert_same_source(source, live, require_video=require_video)
+
+
+def _assert_same_source(
+    source: ExportSourcePackage,
+    live: ExportSourcePackage,
+    *,
+    require_video: bool,
+) -> None:
     if live.behavior_bouts_sha256.lower() != source.behavior_bouts_sha256.lower():
         raise ExportSourceError(
             "Package behavior_bouts.parquet digest changed since export started."
@@ -268,9 +354,28 @@ def assert_source_unchanged(
         )
     if require_video:
         if live.source_video_path != source.source_video_path:
-            raise ExportSourceError("Prepared video path changed since export started.")
+            raise ExportSourceError(
+                "Prepared video path changed since export started."
+            )
         if source.source_video_path is None or not source.source_video_path.is_file():
             raise ExportSourceError("Prepared video missing at retry/finalize.")
+        if (
+            source.source_video_sha256
+            and live.source_video_sha256
+            and live.source_video_sha256.lower() != source.source_video_sha256.lower()
+        ):
+            raise ExportSourceError(
+                "Prepared video SHA256 changed since export started."
+            )
+        if (
+            source.source_video_fingerprint is not None
+            and live.source_video_fingerprint is not None
+            and list(live.source_video_fingerprint)
+            != list(source.source_video_fingerprint)
+        ):
+            raise ExportSourceError(
+                "Prepared video fingerprint changed since export started."
+            )
 
 
 def _assert_embedded_digest(

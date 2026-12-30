@@ -1098,7 +1098,7 @@ class ResultsPackagingController:
             return False
         self.state.last_csv_export_result = result
         self.state.run_stage = f"CSV export {result.status}"
-        self.state.run_error = None
+        self.state.run_error = None if result.success else result.error_message
         self.state.active_export_identity = None
         self.state.selected_export_job_id = result.export_job_id
         return True
@@ -1114,7 +1114,13 @@ class ResultsPackagingController:
             return False
         self.state.last_media_export_result = result
         self.state.run_stage = f"Media export {result.status}"
-        self.state.run_error = None
+        overlay = (
+            expected_identity is not None
+            and expected_identity.job_kind == MEDIA_EXPORT_OVERLAY_JOB_KIND
+        )
+        self.state.run_error = (
+            None if result.success or overlay else result.error_message
+        )
         self.state.active_export_identity = None
         self.state.selected_export_job_id = result.export_job_id
         return True

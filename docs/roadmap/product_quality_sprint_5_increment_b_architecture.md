@@ -4,7 +4,8 @@
 **Date:** 2026-12-24  
 **Baseline:** `e1c79554fa696124e17f51099b6913b6c8553a0b`  
 **Sprint 5:** not complete. Increment C.0 is accepted. Increment C.1 is
-accepted and integrated. Increment C.5 is planned and not started.  
+accepted and integrated. Increment C.2a is accepted and integrated. Increment
+C.2b is the next planned increment. Increment C.5 is planned and not started.  
 **Related:** [`product_quality_sprint_5_discovery_and_ui_consistency.md`](product_quality_sprint_5_discovery_and_ui_consistency.md),
 [`active_development_priority.md`](active_development_priority.md).
 
@@ -156,7 +157,8 @@ consistency belongs to Increment D.
 
 Also still outstanding after Increment B:
 
-- S9 exports, S10, Overlay and PI authorization (Increment C.2).
+- S10 scientific authorization (Increment C.2b), the next planned increment.
+- Overlay and PI authorization (Increment C.2c).
 - S6 execution and digest freshness (Increment C.3).
 - Cross-session identity and legacy compatibility (Increment C.4).
 - Scientific output-integrity audit (Increment C.5), planned and not started.
@@ -170,6 +172,6 @@ Also still outstanding after Increment B:
   authoritative packaging boundary, except where a later authorized increment
   closes a named boundary.
 
-Do not begin Increments C.2–C.5 from this document.
+Do not begin Increments C.2b, C.2c, or C.3–C.5 from this document.
 Do not mark Product Quality Sprint 5 complete.
 Do not mark the S10 Bulk Review MVP complete.

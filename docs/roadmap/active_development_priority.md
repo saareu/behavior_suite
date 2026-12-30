@@ -14,9 +14,12 @@ including B.1–B.4, is accepted and integrated from baseline
 C.0 (system-wide scientific validation safety audit) is **accepted**.  
 **Active product-quality track:** Product Quality Sprint 5 Increment C.1
 (S7/S8 authoritative execution and publication), including the publication-seal
-correction, is **accepted and integrated**. Increment C.5 (scientific
-output-integrity audit) is **planned and not started**. Increments C.2–C.4 and
-D–F are **not started**. Product Quality Sprint 4 is **complete and accepted**.
+correction, is **accepted and integrated**. Increment C.2a (S9 export and
+legacy CSV scientific authorization) is **accepted and integrated**.
+Increment C.2b (S10 scientific authorization) is the **next planned
+increment** and is not started. Increment C.5 (scientific output-integrity
+audit) is **planned and not started**. Increments C.2c, C.3, C.4, and D–F are
+**not started**. Product Quality Sprint 4 is **complete and accepted**.
 Product Quality Sprint 5 is **not complete**.
 
 ---
@@ -29,7 +32,7 @@ Product Quality Sprint 5 is **not complete**.
 | Product Quality Sprint 2 | Complete |
 | Product Quality Sprint 3 | Complete and accepted |
 | Product Quality Sprint 4 | **Complete and accepted** — Increments A–C integrated; S10 geometry correction accepted as presentation-only |
-| Product Quality Sprint 5 | **Authorized**; Phase 0 accepted; Increments A and B **accepted and integrated**; Increment C.0 **accepted**; Increment C.1 **accepted and integrated**; Increment C.5 **planned, not started**; Increments C.2–C.4 and D–F not started; sprint **not complete** |
+| Product Quality Sprint 5 | **Authorized**; Phase 0 accepted; Increments A and B **accepted and integrated**; Increment C.0 **accepted**; Increment C.1 **accepted and integrated**; Increment C.2a **accepted and integrated**; Increment C.2b **next planned, not started**; Increment C.5 **planned, not started**; Increments C.2c, C.3, C.4, and D–F not started; sprint **not complete** |
 | S10 Bulk Review development detour | Integrated |
 | S10 posture | Field validation and maintenance |
 | S10 remaining functional human acceptance | **Open** |
@@ -87,7 +90,10 @@ B.1–B.4, is accepted and integrated.** **Increment C.0 is accepted.**
 integrated.** The accepted revised sequence is:
 
 - **C.1** — S7/S8 authoritative execution and publication
-- **C.2** — S9 exports, S10, Overlay and PI authorization
+- **C.2** — S9 exports, S10, Overlay and PI authorization, subdivided as:
+  - **C.2a** — S9 exports and legacy CSV scientific authorization (**accepted and integrated**)
+  - **C.2b** — S10 scientific authorization (**next planned; not started**)
+  - **C.2c** — Overlay and PI authorization
 - **C.3** — S6 execution and digest freshness
 - **C.4** — Cross-session identity and legacy compatibility
 - **C.5** — Scientific output-integrity audit (**planned; not started**)
@@ -95,11 +101,14 @@ integrated.** The accepted revised sequence is:
 - **E** — Responsive layouts
 - **F** — Final acceptance
 
-Do **not** begin Increments C.2–C.5 or D–F from this note. Do **not** mark
-Sprint 5 complete:
+Do **not** begin Increments C.2b, C.2c, C.3–C.5, or D–F from this note. Do
+**not** mark Sprint 5 complete:
 
 - [`product_quality_sprint_5_discovery_and_ui_consistency.md`](product_quality_sprint_5_discovery_and_ui_consistency.md)
 - [`product_quality_sprint_5_increment_b_architecture.md`](product_quality_sprint_5_increment_b_architecture.md)
+- [`product_quality_sprint_5_increment_c2a_architecture.md`](product_quality_sprint_5_increment_c2a_architecture.md)
+- Increment C.2a acceptance, the final stale-source export policy, and
+  prepared-video concurrency limitations are recorded in the C.2a note.
 - Increment C.1 acceptance, Session E seal measurement, and remaining
   publication-window limitations are recorded in the Sprint 5 discovery note.
   Increment C.5 remains planned and was not started.
@@ -188,7 +197,7 @@ separate authorization says otherwise.
 ## Explicit non-goals of this checkpoint
 
 - Do not claim remaining Sprint 5C functional human GUI workflow tests passed.
-- Do not begin Product Quality Sprint 5 Increments C.2–C.5 or D–F from this note.
+- Do not begin Product Quality Sprint 5 Increments C.2b, C.2c, C.3–C.5, or D–F from this note.
 - Do not create a release tag from this note.
 - Do not mark the entire Bulk Review MVP or S10 complete from layout acceptance,
   Sprint 5B laboratory API acceptance, Sprint 4 Continuity closure, or the S10
